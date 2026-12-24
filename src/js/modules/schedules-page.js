@@ -83,6 +83,72 @@
     node.textContent=message; node.dataset.type=type; node.hidden=false;
     clearTimeout(toast.timer); toast.timer=setTimeout(()=>{node.hidden=true;},4500);
   }
+  // Confirmação dentro da própria tela (design system), sem diálogo nativo do
+  // navegador: window.confirm é cancelado automaticamente por navegadores
+  // automatizados e bloqueava dupla função e remoção de posição.
+  // Resolve true ao confirmar; cancelar, Escape ou clicar fora resolve false
+  // sem alterar nada.
+  function confirmAction({ title='Confirmar ação', message='', confirmLabel='Confirmar', cancelLabel='Cancelar', danger=false }={}) {
+    return new Promise(resolve => {
+      const doc = scope.document;
+      const previouslyFocused = doc.activeElement;
+      const backdrop = doc.createElement('div');
+      backdrop.className = 'ide-overlay schedule-confirm-overlay';
+      const dialog = doc.createElement('section');
+      dialog.className = 'ide-modal schedule-confirm-dialog';
+      dialog.setAttribute('role', 'alertdialog');
+      dialog.setAttribute('aria-modal', 'true');
+      dialog.setAttribute('aria-labelledby', 'schedule-confirm-title');
+      dialog.setAttribute('aria-describedby', 'schedule-confirm-message');
+      const heading = doc.createElement('h2');
+      heading.className = 'ide-modal__title';
+      heading.id = 'schedule-confirm-title';
+      heading.textContent = title;
+      const body = doc.createElement('div');
+      body.className = 'ide-modal__body';
+      body.id = 'schedule-confirm-message';
+      body.textContent = message;
+      const actions = doc.createElement('div');
+      actions.className = 'ide-modal__actions';
+      const cancelButton = doc.createElement('button');
+      cancelButton.type = 'button';
+      cancelButton.className = 'ide-button ide-button--ghost';
+      cancelButton.textContent = cancelLabel;
+      const confirmButton = doc.createElement('button');
+      confirmButton.type = 'button';
+      confirmButton.className = `ide-button ${danger ? 'ide-button--danger' : 'ide-button--primary'}`;
+      confirmButton.textContent = confirmLabel;
+      actions.append(cancelButton, confirmButton);
+      dialog.append(heading, body, actions);
+      backdrop.appendChild(dialog);
+      let settled = false;
+      const finish = value => {
+        if (settled) return;
+        settled = true;
+        doc.removeEventListener('keydown', onKeydown, true);
+        backdrop.remove();
+        if (previouslyFocused && typeof previouslyFocused.focus === 'function') previouslyFocused.focus();
+        resolve(value);
+      };
+      const onKeydown = event => {
+        if (event.key === 'Escape') { event.preventDefault(); finish(false); return; }
+        if (event.key !== 'Tab') return;
+        const focusables = [cancelButton, confirmButton];
+        const index = focusables.indexOf(doc.activeElement);
+        event.preventDefault();
+        const next = event.shiftKey
+          ? focusables[(index <= 0 ? focusables.length : index) - 1]
+          : focusables[(index + 1) % focusables.length];
+        next.focus();
+      };
+      cancelButton.addEventListener('click', () => finish(false));
+      confirmButton.addEventListener('click', () => finish(true));
+      backdrop.addEventListener('click', event => { if (event.target === backdrop) finish(false); });
+      doc.addEventListener('keydown', onKeydown, true);
+      doc.body.appendChild(backdrop);
+      cancelButton.focus();
+    });
+  }
   function userName(id) { const user=state.data.users.find(item=>userId(item)===id); return user?.name||user?.email||'Usuário'; }
   function functionName(id) { return state.data.functions.find(item=>item.id===id)?.name||'Função'; }
   function currentSchedule() { return state.data?.schedules?.find(item=>item.id===state.scheduleId) || null; }
@@ -250,7 +316,7 @@
     if(!selectedUserId)return;
     const conflict=service.userConflict(selectedUserId,slot.functionId,schedule,scheduleEvent(schedule),state.data);
     if(conflict.unavailable)throw new Error('Esta pessoa está indisponível para este evento.');
-    if(conflict.otherRole&&!scope.confirm(`${userName(selectedUserId)} já está em ${functionName(conflict.otherRole.functionId)}. Deseja manter a pessoa em múltiplas funções?`))return;
+    if(conflict.otherRole&&!await confirmAction({title:'Pessoa já escalada neste evento',message:`${userName(selectedUserId)} já está em ${functionName(conflict.otherRole.functionId)}. Deseja manter a pessoa em múltiplas funções?`,confirmLabel:'Manter nas duas funções'}))return;
     const beforeMembers=[...(schedule.members||[])];
     const existing=memberForSlot(schedule,slot.id);
     const optimistic={id:`pending_${Date.now()}`,scheduleId:schedule.id,slotId:slot.id,userId:selectedUserId,functionId:slot.functionId,active:true};
@@ -280,7 +346,7 @@
     if(button.dataset.modalAction==='request-swap'){
       const schedule=currentSchedule(); const slot=schedule?.slots?.find(item=>item.id===state.picker.slotId); if(!schedule||!slot)return closePersonPicker();
       const targetId=button.dataset.userId; const unavailable=userUnavailable(targetId,scheduleEvent(schedule));
-      if(unavailable&&!scope.confirm(`${userName(targetId)} possui indisponibilidade cadastrada nesta data. Deseja enviar a solicitação mesmo assim?`))return;
+      if(unavailable&&!await confirmAction({title:'Pessoa indisponível nesta data',message:`${userName(targetId)} possui indisponibilidade cadastrada nesta data. Deseja enviar a solicitação mesmo assim?`,confirmLabel:'Enviar mesmo assim'}))return;
       button.disabled=true;
       try { await service.requestSwap(schedule.id,slot.id,targetId,scope.currentMusicIdeUser,scope.currentMusicIdeProfile); closePersonPicker(); await reload(); toast('Solicitação de troca enviada.'); }
       catch(error){ button.disabled=false; throw error; }
@@ -306,7 +372,7 @@
       if(button.dataset.action==='cancel-swap'){await service.cancelSwap(button.dataset.swapId,scope.currentMusicIdeUser);await reload();toast('Solicitação de troca cancelada.');return;}
       if(button.dataset.action==='accept-swap'){
         const req=(state.data.swapRequests||[]).find(item=>item.id===button.dataset.swapId);
-        if(req?.targetWasUnavailable&&!scope.confirm('Você possui indisponibilidade cadastrada nesta data. Deseja assumir esta escala mesmo assim?'))return;
+        if(req?.targetWasUnavailable&&!await confirmAction({title:'Você está indisponível nesta data',message:'Você possui indisponibilidade cadastrada nesta data. Deseja assumir esta escala mesmo assim?',confirmLabel:'Assumir mesmo assim'}))return;
         await service.respondSwap(button.dataset.swapId,'ACCEPTED',scope.currentMusicIdeUser);await reload();toast('Troca aceita. A escala foi atualizada.');return;
       }
       if(button.dataset.action==='reject-swap'){await service.respondSwap(button.dataset.swapId,'REJECTED',scope.currentMusicIdeUser);await reload();toast('Troca recusada.');return;}
@@ -324,7 +390,7 @@
         return;
       }
       if(button.dataset.action==='remove-slot'){
-        if(!scope.confirm('Remover esta função da escala? A pessoa vinculada, se houver, será removida preservando o histórico.'))return;
+        if(!await confirmAction({title:'Remover função da escala',message:'Remover esta função da escala? A pessoa vinculada, se houver, será removida preservando o histórico.',confirmLabel:'Remover função',danger:true}))return;
         await service.removeSlot(schedule.id,slotNode.dataset.slotId,scope.currentMusicIdeUser,scope.currentMusicIdeProfile);
         schedule.slots=schedule.slots.filter(item=>item.id!==slotNode.dataset.slotId);
         schedule.members=schedule.members.filter(item=>item.slotId!==slotNode.dataset.slotId);
