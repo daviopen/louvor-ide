@@ -7,7 +7,9 @@ const RATE_WINDOW_MS = 60000;
 const MAX_REQUESTS_PER_WINDOW = 4;
 const RETRY_DELAY_MS = 1200;
 const FALLBACK_MODEL = 'gemini-3.5-flash-lite';
-const RETRYABLE_PROVIDER_CODES = new Set(['UNAVAILABLE', 'TIMEOUT', 'SOURCE_UNAVAILABLE']);
+// QUOTA entra porque a cota do Gemini é por modelo: o modelo alternativo
+// pode responder mesmo com o primário limitado (falha vista em produção).
+const RETRYABLE_PROVIDER_CODES = new Set(['UNAVAILABLE', 'TIMEOUT', 'SOURCE_UNAVAILABLE', 'QUOTA']);
 let activeRequest = null;
 let activeContext = null;
 let lastFingerprint = '';
@@ -291,7 +293,15 @@ export class MusicAIService {
       // Explicitly injected fallbacks (tests/custom providers) preserve the old contract:
       // switch immediately. The production Firebase path uses the default fallback and
       // retries the primary model once for transient transport/model failures.
-      const shouldRetryPrimary = !this.fallbackProvider && firstCode !== 'SOURCE_UNAVAILABLE';
+      // Só repete o primário em entrada simples (timeout curto). Em URL/vídeo,
+      // repetir o primário consome o orçamento global de 90s e o modelo
+      // alternativo nunca chega a rodar; em QUOTA, repetir o mesmo modelo
+      // só bate na mesma cota. Nesses casos vai direto ao fallback.
+      const shouldRetryPrimary = !this.fallbackProvider
+        && firstCode !== 'SOURCE_UNAVAILABLE'
+        && firstCode !== 'QUOTA'
+        && providerInput.sourceType !== 'source-url'
+        && providerInput.sourceType !== 'youtube-url';
       if (shouldRetryPrimary) {
         notifyProgress(providerInput, 'retry', 'O serviço de IA respondeu com instabilidade. Tentando novamente…');
         await sleep(RETRY_DELAY_MS);
