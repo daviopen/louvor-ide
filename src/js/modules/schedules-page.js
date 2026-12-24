@@ -228,8 +228,84 @@
     wireListFilters();
   }
 
-  function renderPersonOption(user, currentUserId) {
-    return `<button class="schedule-person-option${currentUserId===userId(user)?' is-selected':''}" type="button" data-modal-action="select-person" data-user-id="${esc(userId(user))}">${renderAvatar(user,'schedule-person-option__avatar')}<span>${esc(user.name||user.email||'Usuário')}</span>${currentUserId===userId(user)?'<i class="fa-solid fa-check" aria-hidden="true"></i>':''}</button>`;
+  function normalizeSearch(value) {
+    return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').trim();
+  }
+  function renderPersonOption(user, currentUserId, exception=false) {
+    const name=user.name||user.email||'Usuário';
+    const action=exception?'select-exception':'select-person';
+    const hint=exception?'<small>⚠️ Indisponível nesta data · exige exceção administrativa com motivo</small>':'';
+    return `<button class="schedule-person-option${exception?' schedule-person-option--exception':''}${currentUserId===userId(user)?' is-selected':''}" type="button" data-modal-action="${action}" data-user-id="${esc(userId(user))}" data-person-name="${esc(normalizeSearch(name))}">${renderAvatar(user,'schedule-person-option__avatar')}<span><strong>${esc(name)}</strong>${hint}</span>${currentUserId===userId(user)?'<i class="fa-solid fa-check" aria-hidden="true"></i>':''}</button>`;
+  }
+
+  // Exceção administrativa: confirmação dentro da tela com motivo obrigatório.
+  // Resolve o motivo (texto) ao confirmar; cancelar/Escape resolve null e
+  // nada é alterado. O motivo vai para exception.reason e para a auditoria.
+  function exceptionReasonDialog(user, slotLabel) {
+    return new Promise(resolve => {
+      const doc = scope.document;
+      const previouslyFocused = doc.activeElement;
+      const backdrop = doc.createElement('div');
+      backdrop.className = 'ide-overlay schedule-confirm-overlay';
+      const dialog = doc.createElement('section');
+      dialog.className = 'ide-modal schedule-confirm-dialog';
+      dialog.setAttribute('role', 'alertdialog');
+      dialog.setAttribute('aria-modal', 'true');
+      dialog.setAttribute('aria-labelledby', 'schedule-exception-title');
+      dialog.setAttribute('aria-describedby', 'schedule-exception-message');
+      const heading = doc.createElement('h2');
+      heading.className = 'ide-modal__title';
+      heading.id = 'schedule-exception-title';
+      heading.textContent = 'Exceção administrativa';
+      const body = doc.createElement('div');
+      body.className = 'ide-modal__body';
+      body.id = 'schedule-exception-message';
+      body.textContent = `${user.name || user.email || 'Esta pessoa'} está indisponível para este evento. Escalar em ${slotLabel} mesmo assim exige um motivo, que fica registrado na escala e na auditoria. A indisponibilidade original é preservada.`;
+      const label = doc.createElement('label');
+      label.className = 'ide-field';
+      const labelText = doc.createElement('span');
+      labelText.className = 'ide-field__label';
+      labelText.textContent = 'Motivo da exceção (obrigatório)';
+      const reason = doc.createElement('textarea');
+      reason.className = 'ide-field__control schedule-exception-reason';
+      reason.rows = 3;
+      reason.maxLength = 240;
+      reason.placeholder = 'Ex.: escala aprovada pelo líder; pessoa confirmou presença.';
+      label.append(labelText, reason);
+      const actions = doc.createElement('div');
+      actions.className = 'ide-modal__actions';
+      const cancelButton = doc.createElement('button');
+      cancelButton.type = 'button';
+      cancelButton.className = 'ide-button ide-button--ghost';
+      cancelButton.textContent = 'Cancelar';
+      const confirmButton = doc.createElement('button');
+      confirmButton.type = 'button';
+      confirmButton.className = 'ide-button ide-button--primary';
+      confirmButton.textContent = 'Escalar com exceção';
+      confirmButton.disabled = true;
+      actions.append(cancelButton, confirmButton);
+      dialog.append(heading, body, label, actions);
+      backdrop.appendChild(dialog);
+      let settled = false;
+      const finish = value => {
+        if (settled) return;
+        settled = true;
+        doc.removeEventListener('keydown', onKeydown, true);
+        backdrop.remove();
+        if (previouslyFocused && typeof previouslyFocused.focus === 'function') previouslyFocused.focus();
+        resolve(value);
+      };
+      const onKeydown = event => {
+        if (event.key === 'Escape') { event.preventDefault(); finish(null); }
+      };
+      reason.addEventListener('input', () => { confirmButton.disabled = reason.value.trim().length < 3; });
+      cancelButton.addEventListener('click', () => finish(null));
+      confirmButton.addEventListener('click', () => finish(reason.value.trim()));
+      backdrop.addEventListener('click', event => { if (event.target === backdrop) finish(null); });
+      doc.addEventListener('keydown', onKeydown, true);
+      doc.body.appendChild(backdrop);
+      reason.focus();
+    });
   }
 
   function currentUserId() { return scope.currentMusicIdeUser?.uid || scope.currentMusicIdeUser?.id || ''; }
@@ -253,7 +329,7 @@
       ? `<div class="schedule-swap-response"><span>Solicitação de troca recebida</span><button class="ide-button ide-button--primary ide-button--sm" data-action="accept-swap" data-swap-id="${esc(pendingSwap.id)}" type="button">Aceitar</button><button class="ide-button ide-button--secondary ide-button--sm" data-action="reject-swap" data-swap-id="${esc(pendingSwap.id)}" type="button">Recusar</button></div>`
       : '';
     const personControl=state.data.access.canEdit?`<button class="schedule-person-trigger" type="button" data-action="open-person-picker" aria-haspopup="dialog"><span class="schedule-person-trigger__content">${current?renderAvatar(current,'schedule-person-trigger__avatar'):'<span class="schedule-person-trigger__avatar schedule-avatar--empty" aria-hidden="true"><i class="fa-solid fa-user-plus"></i></span>'}<span><small>${member?'Pessoa escalada':'Selecionar pessoa'}</small><strong>${current?esc(current.name||current.email):'Escolher integrante'}</strong></span></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>`:`<div class="schedule-person-readonly">${current?renderAvatar(current,'schedule-person-trigger__avatar'):''}<strong>${current?esc(current.name||current.email):'Nenhuma pessoa definida'}</strong></div>`;
-    return `<article class="schedule-slot" data-slot-id="${esc(slot.id)}"><div class="schedule-slot__identity">${avatar}<div><span class="schedule-slot__label">Função</span><strong class="schedule-function-name">${roleDot}${esc(roleLabel)}</strong><span>${member?'Posição preenchida':'Aguardando pessoa'}</span></div></div><div class="schedule-slot__controls">${personControl}<div class="schedule-slot__actions">${member&&state.data.access.canEdit?`<button class="ide-button ide-button--secondary ide-button--sm" data-action="remove-member" data-member-id="${esc(member.id)}" type="button"><i class="fa-solid fa-user-minus" aria-hidden="true"></i> Remover pessoa</button>`:''}${swapActions}${incomingSwap}${state.data.access.canEdit?'<button class="ide-button ide-button--ghost ide-button--sm schedule-remove-slot" data-action="remove-slot" type="button" aria-label="Remover função"><i class="fa-solid fa-trash-can" aria-hidden="true"></i><span>Remover função</span></button>':''}</div></div></article>`;
+    return `<article class="schedule-slot" data-slot-id="${esc(slot.id)}"><div class="schedule-slot__identity">${avatar}<div><span class="schedule-slot__label">Função</span><strong class="schedule-function-name">${roleDot}${esc(roleLabel)}</strong><span>${member?'Posição preenchida':'Aguardando pessoa'}</span>${member?.exception?.override?`<span class="ide-badge ide-badge--warning schedule-exception-badge" title="${esc(member.exception.reason||'')}">Exceção administrativa</span>`:''}</div></div><div class="schedule-slot__controls">${personControl}<div class="schedule-slot__actions">${member&&state.data.access.canEdit?`<button class="ide-button ide-button--secondary ide-button--sm" data-action="remove-member" data-member-id="${esc(member.id)}" type="button"><i class="fa-solid fa-user-minus" aria-hidden="true"></i> Remover pessoa</button>`:''}${swapActions}${incomingSwap}${state.data.access.canEdit?'<button class="ide-button ide-button--ghost ide-button--sm schedule-remove-slot" data-action="remove-slot" type="button" aria-label="Remover função"><i class="fa-solid fa-trash-can" aria-hidden="true"></i><span>Remover função</span></button>':''}</div></div></article>`;
   }
 
   function renderEditorView() {
@@ -266,7 +342,7 @@
     const editable=state.data.access.canEdit;
     const emptySlots=`<div class="ide-empty-state schedule-empty"><strong>Nenhuma função adicionada</strong><span>${editable?'Adicione as funções necessárias para este evento.':'Esta escala ainda não possui funções definidas.'}</span></div>`;
     scope.document.title=`IDE Music — ${event.name||(editable?'Editar escala':'Visualizar escala')}`;
-    root.innerHTML=`<nav class="schedule-breadcrumb" aria-label="Breadcrumb"><a href="${listUrl()}">Escalas</a><span>/</span><span>${esc(event.name||'Evento')}</span></nav><header class="schedule-editor-header"><div><a class="schedule-back" href="${listUrl()}"><i class="fa-solid fa-arrow-left"></i> Voltar para escalas</a><span class="schedule-card__date">${esc(formatDate(event.date||schedule.eventDate))}${event.time||schedule.eventTime?` · ${esc(event.time||schedule.eventTime)}`:''}</span><h1>${esc(event.name||'Evento')}</h1>${event.location?`<p>${esc(event.location)}</p>`:''}</div><div class="schedule-card__status"><span class="${complete?'ide-badge ide-badge--success':'ide-badge ide-badge--warning'}">${complete?'Completa':'Incompleta'}</span><small>${schedule.completeness.filled}/${schedule.completeness.total} posições preenchidas</small></div></header><section class="schedule-editor-card" data-schedule-id="${esc(schedule.id)}"><div class="schedule-editor-card__heading"><div><span class="ide-module-kicker">Equipe do evento</span><h2>${editable?'Monte a escala':'Visualize a escala'}</h2><p>${editable?'Selecione somente pessoas disponíveis para cada função.':'Confira as pessoas escaladas e suas respectivas funções.'}</p></div><strong>${slots.length} posições</strong></div><div class="schedule-slots">${slots.length?slots.map(slot=>renderSlot(schedule,slot)).join(''):emptySlots}</div>${editable?`<footer class="schedule-card__footer"><div><span>Precisa de outra posição?</span><small>Adicione apenas para este evento.</small></div><div class="schedule-card__footer-actions"><select class="ide-field__control ide-select" data-new-function aria-label="Função para adicionar à escala"><option value="">Adicionar função...</option>${addOptions}</select><button class="ide-button ide-button--primary ide-button--sm" data-action="add-slot" type="button"><i class="fa-solid fa-plus" aria-hidden="true"></i> Adicionar função</button></div></footer>`:''}</section>`;
+    root.innerHTML=`<nav class="schedule-breadcrumb" aria-label="Breadcrumb"><a href="${listUrl()}">Escalas</a><span>/</span><span>${esc(event.name||'Evento')}</span></nav><header class="schedule-editor-header"><div><a class="schedule-back" href="${listUrl()}"><i class="fa-solid fa-arrow-left"></i> Voltar para escalas</a><span class="schedule-card__date">${esc(formatDate(event.date||schedule.eventDate))}${event.time||schedule.eventTime?` · ${esc(event.time||schedule.eventTime)}`:''}</span><h1>${esc(event.name||'Evento')}</h1>${event.location?`<p>${esc(event.location)}</p>`:''}</div><div class="schedule-card__status"><span class="${complete?'ide-badge ide-badge--success':'ide-badge ide-badge--warning'}">${complete?'Completa':'Incompleta'}</span><small>${schedule.completeness.filled}/${schedule.completeness.total} posições preenchidas</small></div></header><section class="schedule-editor-card" data-schedule-id="${esc(schedule.id)}"><div class="schedule-editor-card__heading"><div><span class="ide-module-kicker">Equipe do evento</span><h2>${editable?'Monte a escala':'Visualize a escala'}</h2><p>${editable?'Selecione pessoas disponíveis para cada função. Indisponíveis só entram por exceção administrativa com motivo.':'Confira as pessoas escaladas e suas respectivas funções.'}</p></div><strong>${slots.length} posições</strong></div><div class="schedule-slots">${slots.length?slots.map(slot=>renderSlot(schedule,slot)).join(''):emptySlots}</div>${editable?`<footer class="schedule-card__footer"><div><span>Precisa de outra posição?</span><small>Adicione apenas para este evento.</small></div><div class="schedule-card__footer-actions"><select class="ide-field__control ide-select" data-new-function aria-label="Função para adicionar à escala"><option value="">Adicionar função...</option>${addOptions}</select><button class="ide-button ide-button--primary ide-button--sm" data-action="add-slot" type="button"><i class="fa-solid fa-plus" aria-hidden="true"></i> Adicionar função</button></div></footer>`:''}</section>`;
     root.onclick=handleEditorClick;
   }
 
@@ -280,22 +356,40 @@
 
   function openPersonPicker(schedule, slot) {
     const event=scheduleEvent(schedule);
-    const eligible=service.eligibleUsers(slot.functionId,event,state.data);
+    const candidates=service.pickerCandidates(slot.functionId,event,state.data);
     const member=memberForSlot(schedule,slot.id);
     const current=member?state.data.users.find(user=>userId(user)===member.userId):null;
-    const currentEligible=current&&eligible.some(user=>userId(user)===member.userId);
-    const options=current&&!currentEligible?[current,...eligible]:eligible;
-    const uniqueOptions=[...new Map(options.map(user=>[userId(user),user])).values()];
+    const available=[...new Map(candidates.available.map(user=>[userId(user),user])).values()];
+    const unavailable=candidates.unavailable.filter(user=>userId(user)!==member?.userId);
     const dialog=el('schedule-person-dialog');
     if (!dialog) return;
     state.picker={scheduleId:schedule.id,slotId:slot.id};
-    dialog.innerHTML=`<div class="schedule-person-options__header"><div><strong id="schedule-person-dialog-title"><span class="schedule-function-name">${renderFunctionDot(slot.functionId)}${esc(slotFunctionLabel(schedule,slot))}</span></strong><small>${uniqueOptions.length} pessoa${uniqueOptions.length===1?'':'s'} disponível${uniqueOptions.length===1?'':'is'}</small></div><button class="ide-button ide-button--ghost ide-button--sm" type="button" data-modal-action="close" aria-label="Fechar seleção"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>${uniqueOptions.length?uniqueOptions.map(user=>renderPersonOption(user,member?.userId)).join(''):'<div class="schedule-person-options__empty">Nenhuma pessoa disponível para esta função.</div>'}`;
+    const currentNote=current&&!available.some(user=>userId(user)===member.userId)
+      ? `<div class="schedule-person-options__current">Atual: <strong>${esc(current.name||current.email||'Usuário')}</strong>${member?.exception?.override?' · exceção administrativa':''}</div>` : '';
+    const exceptionSection=unavailable.length
+      ? `<div class="schedule-person-options__section" data-person-section="exception"><h3>Exceção administrativa</h3><p>Pessoas com a função, mas indisponíveis nesta data. Escalar exige motivo e fica registrado na auditoria.</p>${unavailable.map(user=>renderPersonOption(user,member?.userId,true)).join('')}</div>` : '';
+    dialog.innerHTML=`<div class="schedule-person-options__header"><div><strong id="schedule-person-dialog-title"><span class="schedule-function-name">${renderFunctionDot(slot.functionId)}${esc(slotFunctionLabel(schedule,slot))}</span></strong><small>${available.length} pessoa${available.length===1?'':'s'} disponível${available.length===1?'':'is'}${unavailable.length?` · ${unavailable.length} indisponível${unavailable.length===1?'':'is'}`:''}</small></div><button class="ide-button ide-button--ghost ide-button--sm" type="button" data-modal-action="close" aria-label="Fechar seleção"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div><div class="schedule-person-search"><label><span class="ide-field__label">Buscar pessoa</span><input type="search" class="ide-field__control ide-field__input" data-person-search placeholder="Digite o nome" autocomplete="off"></label></div>${currentNote}<div class="schedule-person-options__section" data-person-section="available"><h3>Disponíveis</h3>${available.length?available.map(user=>renderPersonOption(user,member?.userId)).join(''):'<div class="schedule-person-options__empty">Nenhuma pessoa disponível para esta função.</div>'}</div>${exceptionSection}<div class="schedule-person-options__empty" data-person-empty hidden>Nenhuma pessoa encontrada para essa busca.</div>`;
     dialog.onclick=handleModalClick;
+    const search=dialog.querySelector('[data-person-search]');
+    if(search)search.addEventListener('input',()=>{
+      const term=normalizeSearch(search.value);
+      let visible=0;
+      dialog.querySelectorAll('.schedule-person-option').forEach(option=>{
+        const show=!term||String(option.dataset.personName||'').includes(term);
+        option.hidden=!show;
+        if(show)visible+=1;
+      });
+      dialog.querySelectorAll('[data-person-section]').forEach(section=>{
+        section.hidden=![...section.querySelectorAll('.schedule-person-option')].some(option=>!option.hidden);
+      });
+      const empty=dialog.querySelector('[data-person-empty]');
+      if(empty)empty.hidden=visible>0;
+    });
     const backdrop=el('schedule-person-backdrop');
     if (!backdrop) return;
     backdrop.hidden=false;
     backdrop.style.display='grid';
-    scope.requestAnimationFrame(()=>dialog.focus());
+    scope.requestAnimationFrame(()=>{ if(search&&scope.matchMedia&&scope.matchMedia('(min-width: 641px)').matches)search.focus(); else dialog.focus(); });
   }
   function closePersonPicker() {
     const backdrop=el('schedule-person-backdrop');
@@ -312,25 +406,25 @@
     } catch(error){console.error(error);toast(error.message||'Não foi possível carregar escalas.','error');}
   }
 
-  async function assignOptimistic(schedule,slot,selectedUserId) {
+  async function assignOptimistic(schedule,slot,selectedUserId,options={}) {
     if(!selectedUserId)return;
     const conflict=service.userConflict(selectedUserId,slot.functionId,schedule,scheduleEvent(schedule),state.data);
-    if(conflict.unavailable)throw new Error('Esta pessoa está indisponível para este evento.');
+    if(conflict.unavailable&&!options.override)throw new Error('Esta pessoa está indisponível para este evento. Use a exceção administrativa com motivo.');
     if(conflict.otherRole&&!await confirmAction({title:'Pessoa já escalada neste evento',message:`${userName(selectedUserId)} já está em ${functionName(conflict.otherRole.functionId)}. Deseja manter a pessoa em múltiplas funções?`,confirmLabel:'Manter nas duas funções'}))return;
     const beforeMembers=[...(schedule.members||[])];
     const existing=memberForSlot(schedule,slot.id);
-    const optimistic={id:`pending_${Date.now()}`,scheduleId:schedule.id,slotId:slot.id,userId:selectedUserId,functionId:slot.functionId,active:true};
+    const optimistic={id:`pending_${Date.now()}`,scheduleId:schedule.id,slotId:slot.id,userId:selectedUserId,functionId:slot.functionId,active:true,exception:options.override?{override:true,reason:options.reason}:null};
     schedule.members=beforeMembers.filter(item=>item.id!==existing?.id).concat(optimistic);
     recomputeSchedule(schedule);
     closePersonPicker();
     renderEditorView();
     try {
-      const result=await service.assign(schedule.id,slot.id,selectedUserId,scope.currentMusicIdeUser,scope.currentMusicIdeProfile);
+      const result=await service.assign(schedule.id,slot.id,selectedUserId,scope.currentMusicIdeUser,scope.currentMusicIdeProfile,options);
       schedule.members=schedule.members.filter(item=>item.id!==optimistic.id).concat(result.member);
       schedule.completeness=result.completeness;
       schedule.status=result.completeness.complete?'COMPLETE':'DRAFT';
       renderEditorView();
-      toast('Escala atualizada.');
+      toast(options.override?'Escala atualizada com exceção administrativa registrada.':'Escala atualizada.');
     } catch(error) {
       schedule.members=beforeMembers;
       recomputeSchedule(schedule);
@@ -352,12 +446,19 @@
       catch(error){ button.disabled=false; throw error; }
       return;
     }
-    if(button.dataset.modalAction==='select-person'){
+    if(button.dataset.modalAction==='select-person'||button.dataset.modalAction==='select-exception'){
       const schedule=currentSchedule();
       const slot=schedule?.slots?.find(item=>item.id===state.picker.slotId);
       if(!schedule||!slot)return closePersonPicker();
+      let options={};
+      if(button.dataset.modalAction==='select-exception'){
+        const user=state.data.users.find(item=>userId(item)===button.dataset.userId);
+        const reason=await exceptionReasonDialog(user||{},slotFunctionLabel(schedule,slot));
+        if(!reason)return;
+        options={override:true,reason};
+      }
       button.disabled=true;
-      try{await assignOptimistic(schedule,slot,button.dataset.userId);}catch(error){console.error(error);toast(error.message||'Não foi possível atualizar a escala.','error');closePersonPicker();}
+      try{await assignOptimistic(schedule,slot,button.dataset.userId,options);}catch(error){console.error(error);toast(error.message||'Não foi possível atualizar a escala.','error');closePersonPicker();}
     }
   }
 

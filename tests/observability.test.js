@@ -7,19 +7,37 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'src/js/modules/observability.js'), 'utf8');
 
-function createScope() {
+function createStorage(seed = {}) {
+  const values = new Map(Object.entries(seed));
+  return {
+    values,
+    getItem(key) { return values.has(key) ? values.get(key) : null; },
+    setItem(key, value) { values.set(key, String(value)); },
+    removeItem(key) { values.delete(key); }
+  };
+}
+
+function createScope(options = {}) {
   const listeners = new Map();
+  let now = options.now ?? Date.parse('2026-12-24T12:00:00.000Z');
   const scope = {
     location: { pathname: '/index.html' },
     console: { info() {}, warn() {}, error() {} },
     crypto: { randomUUID: () => 'test-correlation-id' },
-    navigator: {},
+    navigator: options.navigator || {},
+    localStorage: options.localStorage || createStorage(),
+    Blob: class Blob { constructor(parts) { this.parts = parts; } },
+    Date: class FakeDate extends Date {
+      constructor(...args) { super(...(args.length ? args : [now])); }
+      static now() { return now; }
+    },
     addEventListener(name, handler) { listeners.set(name, handler); },
     dispatchEvent() {},
     CustomEvent: function CustomEvent(name, init) { this.type = name; this.detail = init && init.detail; }
   };
+  if (options.monitoringEndpoint) scope.MUSIC_IDE_MONITORING_ENDPOINT = options.monitoringEndpoint;
   scope.window = scope;
-  return { scope, listeners };
+  return { scope, listeners, advanceTime(ms) { now += ms; } };
 }
 
 function createWatchdogScope() {
@@ -94,10 +112,10 @@ function createWatchdogScope() {
   };
 }
 
-function loadObservability() {
-  const { scope, listeners } = createScope();
+function loadObservability(options = {}) {
+  const { scope, listeners, advanceTime } = createScope(options);
   vm.runInNewContext(source, scope, { filename: 'observability.js' });
-  return { api: scope.MusicIdeObservability, scope, listeners };
+  return { api: scope.MusicIdeObservability, scope, listeners, advanceTime };
 }
 
 test('observability exposes structured logging and correlation IDs', () => {
@@ -175,7 +193,7 @@ test('auth watchdog does not show recovery when auth-pending has already finishe
 test('app shell bootstraps the observability module', () => {
   const shell = fs.readFileSync(path.join(root, 'src/js/modules/app-shell.js'), 'utf8');
   assert.match(shell, /initializeObservability/);
-  assert.match(shell, /observability\.js\?v=20260825-observability/);
+  assert.match(shell, /observability\.js\?v=20261224-round2/);
   assert.match(shell, /data-ide-observability/);
 });
 
@@ -185,4 +203,125 @@ test('AppError separates UI-safe and technical messages', () => {
   assert.match(appError, /technicalMessage/);
   assert.match(appError, /correlationId/);
   assert.doesNotMatch(appError, /error\?\.message \|\| fallbackMessage/);
+});
+
+test('sanitize redige e-mail e UID longo em strings sem apagar diagnóstico útil', () => {
+  const { api } = loadObservability();
+  const uid = 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4';
+  const sanitized = api.sanitize({
+    detail: `falha para maria.exemplo@igreja.org.br uid=${uid} token=abc123`,
+    uid,
+    userId: uid,
+    stack: `Error: boom\n    at installGlobalErrorMonitoring (observability.js?v=20260923-notification-read-v6:10:5) usuario ${uid}`
+  });
+  assert.doesNotMatch(JSON.stringify(sanitized), /maria\.exemplo@igreja\.org\.br/);
+  assert.doesNotMatch(JSON.stringify(sanitized), new RegExp(uid));
+  assert.doesNotMatch(sanitized.detail, /abc123/);
+  assert.equal(sanitized.uid, '[REDACTED]');
+  assert.equal(sanitized.userId, '[REDACTED]');
+  assert.match(sanitized.stack, /installGlobalErrorMonitoring/);
+  assert.match(sanitized.stack, /20260923-notification-read-v6/);
+});
+
+test('erro crítico persiste sanitizado no localStorage com dedupe e contador', () => {
+  const { api, scope } = loadObservability();
+  const error = new Error('falha ao salvar para joao@exemplo.com');
+  api.critical('songs.saveFailed', error, { page: '/nova-musica.html' });
+  api.critical('songs.saveFailed', error, { page: '/nova-musica.html' });
+  api.critical('songs.saveFailed', new Error('outra falha'), {});
+
+  const local = api.getLocalCriticalErrors();
+  assert.equal(local.length, 2);
+  assert.equal(local[0].count, 2);
+  assert.equal(local[0].event, 'songs.saveFailed');
+  assert.doesNotMatch(JSON.stringify(local), /joao@exemplo\.com/);
+
+  const persisted = JSON.parse(scope.localStorage.getItem('musicIdeCriticalErrors.v1'));
+  assert.equal(persisted.length, 2);
+  assert.equal(persisted[0].count, 2);
+
+  // Cópia de leitura não muta o buffer interno.
+  local[0].count = 999;
+  assert.equal(api.getLocalCriticalErrors()[0].count, 2);
+
+  assert.equal(api.clearLocalCriticalErrors(), true);
+  assert.equal(api.getLocalCriticalErrors().length, 0);
+  assert.equal(scope.localStorage.getItem('musicIdeCriticalErrors.v1'), null);
+  assert.equal(scope.__musicIdeCriticalErrors.length, 0);
+});
+
+test('buffer local é relido após reload e re-sanitizado na leitura', () => {
+  const storage = createStorage({
+    'musicIdeCriticalErrors.v1': JSON.stringify([{
+      timestamp: '2026-12-24T11:00:00.000Z',
+      level: 'critical',
+      event: 'window.error',
+      message: 'Falha crítica capturada.',
+      correlationId: 'abc',
+      context: { email: 'ana@exemplo.com', uid: 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4' },
+      error: { name: 'Error', code: 'UNKNOWN_ERROR', message: 'boom ana@exemplo.com', stack: null },
+      count: 3,
+      lastSeenAt: '2026-12-24T11:05:00.000Z'
+    }])
+  });
+  const { api } = loadObservability({ localStorage: storage });
+  const local = api.getLocalCriticalErrors();
+  assert.equal(local.length, 1);
+  assert.equal(local[0].count, 3);
+  assert.doesNotMatch(JSON.stringify(local), /ana@exemplo\.com|a1B2c3D4e5F6g7H8i9J0k1L2m3N4/);
+});
+
+test('buffer local mantém só os últimos 25 erros críticos distintos', () => {
+  const { api, scope, advanceTime } = loadObservability();
+  for (let index = 0; index < 30; index += 1) {
+    api.critical('window.error', new Error(`erro-${index}`), {});
+    advanceTime(7000); // espaça para não bater no teto de escritas/minuto
+  }
+  const local = api.getLocalCriticalErrors();
+  assert.equal(local.length, 25);
+  assert.equal(local[0].error.message, 'erro-5');
+  assert.equal(local[24].error.message, 'erro-29');
+  assert.equal(JSON.parse(scope.localStorage.getItem('musicIdeCriticalErrors.v1')).length, 25);
+});
+
+test('teto por minuto limita escritas no localStorage e sincroniza depois', () => {
+  const { api, scope, advanceTime } = loadObservability();
+  for (let index = 0; index < 15; index += 1) {
+    api.critical('window.error', new Error(`rajada-${index}`), {});
+  }
+  assert.equal(api.getLocalCriticalErrors().length, 15, 'memória continua registrando');
+  assert.equal(JSON.parse(scope.localStorage.getItem('musicIdeCriticalErrors.v1')).length, 10,
+    'no máximo 10 escritas persistidas no primeiro minuto');
+
+  advanceTime(61000);
+  api.critical('window.error', new Error('depois-da-janela'), {});
+  assert.equal(JSON.parse(scope.localStorage.getItem('musicIdeCriticalErrors.v1')).length, 16,
+    'escrita seguinte sincroniza o buffer inteiro, incluindo contadores');
+});
+
+test('localStorage indisponível não quebra o reporte crítico', () => {
+  const brokenStorage = {
+    getItem() { throw new Error('blocked'); },
+    setItem() { throw new Error('quota'); },
+    removeItem() { throw new Error('blocked'); }
+  };
+  const { api } = loadObservability({ localStorage: brokenStorage });
+  const record = api.critical('window.error', new Error('boom'), {});
+  assert.equal(record.event, 'window.error');
+  assert.equal(api.getLocalCriticalErrors().length, 1);
+  assert.equal(api.clearLocalCriticalErrors(), true);
+  assert.equal(api.getLocalCriticalErrors().length, 0);
+});
+
+test('repetição deduplicada não é reenviada ao endpoint opcional existente', () => {
+  let beacons = 0;
+  const { api } = loadObservability({
+    monitoringEndpoint: 'https://example.invalid/monitoring',
+    navigator: { sendBeacon() { beacons += 1; return true; } }
+  });
+  const error = new Error('mesma falha');
+  api.critical('window.error', error, {});
+  api.critical('window.error', error, {});
+  api.critical('window.error', new Error('falha nova'), {});
+  assert.equal(beacons, 2);
 });

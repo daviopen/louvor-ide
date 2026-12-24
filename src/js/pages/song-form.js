@@ -192,7 +192,12 @@ function validate(data) {
     errors.push('O BPM deve estar entre 30 e 260.');
   }
   if (data.link) {
-    try { new URL(data.link); } catch { errors.push('Informe um link de referência válido.'); }
+    try {
+      const linkUrl = new URL(data.link);
+      if (!['http:', 'https:'].includes(linkUrl.protocol)) {
+        errors.push('Informe um link de referência válido, começando com http:// ou https://.');
+      }
+    } catch { errors.push('Informe um link de referência válido.'); }
   }
   if (new Set(data.ministerUserIds).size !== data.ministerUserIds.length) {
     errors.push('Não é permitido repetir o mesmo ministro.');

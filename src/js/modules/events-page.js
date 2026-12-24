@@ -19,7 +19,7 @@
   if (scheduleSections.has(section)) {
     const link = scope.document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = '../styles/schedules.css?v=20260825-schedules';
+    link.href = '../styles/schedules.css?v=20261224-round2';
     scope.document.head.appendChild(link);
     tasks.push(loadScript('../repositories/schedule-repository.js?v=20260923-swap'));
     tasks.push(loadScript('../repositories/notification-outbox-repository.js?v=20260923-swap'));
@@ -30,7 +30,7 @@
     .then(() => scheduleSections.has(section) ? loadScript('../services/schedule-service.js?v=20260923-swap') : null)
     .then(() => scheduleSections.has(section) ? loadScript('../js/modules/notification-domain-hooks.js?v=20260923-swap') : null)
     .then(() => loadScript('../services/schedule-monthly-service.js?v=20260827-monthly'))
-    .then(() => section === 'schedules' ? loadScript('../js/modules/schedules-page.js?v=20261224-confirm-modal') : null)
+    .then(() => section === 'schedules' ? loadScript('../js/modules/schedules-page.js?v=20261224-round2') : null)
     .then(() => loadScript('../js/modules/schedules-monthly-ui.js?v=20260827-monthly'))
     .catch(error => console.error('Falha ao carregar ferramentas mensais de Escalas.', error));
 })(window);
@@ -75,6 +75,17 @@
     node.hidden = false;
     clearTimeout(toast.timer);
     toast.timer = setTimeout(() => { node.hidden = true; }, 4500);
+  }
+
+  // Confirmação no modal compartilhado; sem o módulo, não executa a ação.
+  async function confirmAction(options) {
+    const dialog = scope.MusicIdeConfirm;
+    if (!dialog || typeof dialog.confirmAction !== 'function') {
+      console.error('Módulo de confirmação (confirm-dialog.js) não carregado; ação cancelada por segurança.');
+      toast('Confirmação indisponível no momento. Recarregue a página e tente novamente.', 'error');
+      return false;
+    }
+    return dialog.confirmAction(options);
   }
   function setBusy(busy) {
     const loading = el('events-loading');
@@ -275,13 +286,15 @@
 
   async function changeStatus(record, targetStatus) {
     const question = targetStatus === 'CANCELLED' ? `Cancelar “${record.name}”? A escala e o Setlist também serão cancelados, preservando o histórico.` : targetStatus === 'COMPLETED' ? `Concluir “${record.name}”? O evento, a escala e o Setlist passarão para histórico.` : `Confirmar “${record.name}”?`;
-    if (!scope.confirm(question)) return;
+    const title = targetStatus === 'CANCELLED' ? 'Cancelar evento' : targetStatus === 'COMPLETED' ? 'Concluir evento' : 'Confirmar evento';
+    const confirmLabel = targetStatus === 'CANCELLED' ? 'Sim, cancelar' : targetStatus === 'COMPLETED' ? 'Sim, concluir' : 'Sim, confirmar';
+    if (!await confirmAction({ title, message: question, confirmLabel })) return;
     try { await service.changeStatus(record.id, targetStatus, scope.currentMusicIdeUser, scope.currentMusicIdeProfile, { access: state.access }); toast(targetStatus === 'CANCELLED' ? 'Evento cancelado e histórico preservado.' : targetStatus === 'COMPLETED' ? 'Evento concluído.' : 'Evento confirmado.'); await loadEvents(); }
     catch (error) { console.error(error); toast(error.message || 'Não foi possível alterar o status do evento.', 'error'); }
   }
 
   async function removeEvent(record) {
-    const confirmed = scope.confirm(`Excluir permanentemente “${record.name}”? A escala, o Setlist, os integrantes da escala e as músicas vinculadas também serão excluídos. Esta ação não pode ser desfeita.`);
+    const confirmed = await confirmAction({ title: 'Excluir evento', message: `Excluir permanentemente “${record.name}”? A escala, o Setlist, os integrantes da escala e as músicas vinculadas também serão excluídos. Esta ação não pode ser desfeita.`, confirmLabel: 'Excluir evento', danger: true });
     if (!confirmed) return;
     try {
       await service.remove(record.id, scope.currentMusicIdeUser, scope.currentMusicIdeProfile, { access: state.access });

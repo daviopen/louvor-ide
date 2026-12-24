@@ -82,6 +82,17 @@
     clearTimeout(toast.timer); toast.timer = setTimeout(() => { node.hidden = true; }, 4200);
   }
 
+  // Confirmação no modal compartilhado; sem o módulo, não executa a ação.
+  async function confirmAction(options) {
+    const dialog = scope.MusicIdeConfirm;
+    if (!dialog || typeof dialog.confirmAction !== 'function') {
+      console.error('Módulo de confirmação (confirm-dialog.js) não carregado; ação cancelada por segurança.');
+      toast('Confirmação indisponível no momento. Recarregue a página e tente novamente.', 'error');
+      return false;
+    }
+    return dialog.confirmAction(options);
+  }
+
   function injectStyles() {
     if (scope.document.getElementById('settings-template-styles')) return;
     const style = scope.document.createElement('style');
@@ -225,7 +236,7 @@
       const db = scope.firebase.firestore(); const actorUserId = scope.currentMusicIdeUser?.uid || scope.currentMusicIdeUser?.id; const now = scope.firebase.firestore.FieldValue.serverTimestamp();
       if (action === 'status') {
         const active = button.dataset.active === 'true'; const fn = functions[index];
-        if (!scope.confirm(`${active ? 'Reativar' : 'Inativar'} a função ${fn.name}? Os vínculos históricos serão preservados.`)) return;
+        if (!await confirmAction({ title: active ? 'Reativar função' : 'Inativar função', message: `${active ? 'Reativar' : 'Inativar'} a função ${fn.name}? Os vínculos históricos serão preservados.`, confirmLabel: active ? 'Reativar' : 'Inativar', danger: !active })) return;
         await db.collection('ministryFunctions').doc(id).set({ active, updatedBy: actorUserId, updatedAt: now }, { merge: true });
         await auditFunction(active ? 'MINISTRY_FUNCTION_REACTIVATED' : 'MINISTRY_FUNCTION_DEACTIVATED', id, { name: fn.name, active });
         toast(active ? 'Função reativada.' : 'Função inativada sem apagar o histórico.');

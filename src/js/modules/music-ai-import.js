@@ -1,6 +1,6 @@
 import { assertMusicAIRequest, runMusicAIRequest } from '../../services/music-ai-request.js';
 import MusicAIService from '../../services/music-ai-service.js';
-import { normalizeMusicAIResponse, extractYouTubeVideoId } from '../../services/music-ai-schema.js';
+import { normalizeMusicAIResponse, extractYouTubeVideoId, isValidYouTubeVideoId } from '../../services/music-ai-schema.js';
 import {
   compactSectionContent,
   getMusicAIImportMetadata,
@@ -57,9 +57,17 @@ export function hasIdeMusicVocalCues(data = {}) {
     });
   });
 }
-function isYoutubeWatchUrl(value) { return Boolean(extractYouTubeVideoId(String(value || ''))); }
+function canonicalVideoOrNull(video) {
+  const declaredId = String(video?.videoId || '').trim();
+  const extractedId = extractYouTubeVideoId(String(video?.url || '').trim());
+  const videoId = isValidYouTubeVideoId(declaredId) ? declaredId : (isValidYouTubeVideoId(extractedId) ? extractedId : null);
+  return videoId ? { provider: 'youtube', videoId, url: `https://www.youtube.com/watch?v=${videoId}` } : null;
+}
 function mergeRecoveredSections(data = {}, recovered = {}) { if (!hasIdeMusicVocalCues(recovered)) return data; return { ...data, sections: recovered.sections, provenance: { ...(data.provenance || {}), chordSheet: recovered?.provenance?.chordSheet || data?.provenance?.chordSheet || 'segunda leitura focada nas pistas vocais da cifra' } }; }
-function mergeRecoveredVideo(data = {}, recovered = {}) { if (data?.video?.url || data?.video?.videoId) return data; const videoUrl = String(recovered?.video?.url || '').trim(); const videoId = String(recovered?.video?.videoId || '').trim() || extractYouTubeVideoId(videoUrl); if (!videoId && !isYoutubeWatchUrl(videoUrl)) return data; const id = videoId || extractYouTubeVideoId(videoUrl); if (!id) return data; return { ...data, video: { provider: 'youtube', videoId: id, url: `https://www.youtube.com/watch?v=${id}` }, provenance: { ...(data.provenance || {}), video: recovered?.provenance?.video || 'busca complementar no YouTube por música e artista' } }; }
+function mergeRecoveredVideo(data = {}, recovered = {}) { if (canonicalVideoOrNull(data?.video)) return data; const video = canonicalVideoOrNull(recovered?.video); if (!video) return data; return { ...data, video, provenance: { ...(data.provenance || {}), video: recovered?.provenance?.video || 'busca complementar no YouTube por música e artista' } }; }
+// A busca de vídeo embutido devolve o dado principal já mesclado pelo provider,
+// fora da fronteira de normalização: revalida o vídeo antes de aceitá-lo.
+function sanitizeRecoveredVideoData(data = {}) { return { ...data, video: canonicalVideoOrNull(data?.video) }; }
 
 export function composeIdeMusicChordSheet(data = {}) {
   const sections = Array.isArray(data.sections) ? data.sections.filter(section => String(section?.content || '').trim()) : [];
@@ -78,25 +86,40 @@ export function composeIdeMusicChordSheet(data = {}) {
 }
 function escapeCueSeparatorsForLegacyFormatter(chordSheet) { return String(chordSheet || '').replace(/\s-\s/g, ' — '); }
 
+// Orçamento do enriquecimento opcional (pistas vocais/vídeo) derivado do
+// prazo restante: reserva tempo para compor a revisão, divide o restante
+// entre as etapas que ainda faltam e não inicia chamada com tempo curto
+// demais para responder. Retorna 0 quando a etapa não deve começar.
+export const ENRICHMENT_RESERVE_MS = 2000;
+export const ENRICHMENT_MIN_STAGE_MS = 4000;
+export const ENRICHMENT_MAX_STAGE_MS = 30000;
+export function enrichmentStageBudgetMs(remainingMs, stagesLeft = 1) {
+  const usable = Number(remainingMs) - ENRICHMENT_RESERVE_MS;
+  if (!Number.isFinite(usable) || usable < ENRICHMENT_MIN_STAGE_MS) return 0;
+  const share = Math.floor(usable / Math.max(1, stagesLeft));
+  if (share < ENRICHMENT_MIN_STAGE_MS) return 0;
+  return Math.min(ENRICHMENT_MAX_STAGE_MS, share);
+}
+
 export class EnhancedMusicAIService {
   constructor(service = new MusicAIService()) { this.service = service; }
   async recoverVocalCues(data, input) {
     if (!input?.sourceUrl || hasIdeMusicVocalCues(data) || !this.service?.provider?.analyzeSong) return data;
     try {
       const raw = await this.service.provider.analyzeSong({ ...input, sourceType: 'source-url', pastedText: ['REVISÃO DE FORMATAÇÃO IDE MUSIC.', 'A primeira leitura encontrou os acordes, mas perdeu as pistas vocais.', 'Leia novamente a mesma página e concentre-se em sections.', 'Para Estrofe, Pré-Refrão, Refrão e Ponte, cada linha deve conter SOMENTE 2 ou 3 palavras iniciais da frase como pista visual e os acordes correspondentes daquela frase.', 'Exemplo de formato: "A Cristo - Ab  Eb/G". Não copie letra completa e não invente palavras ou acordes.', 'Intro, Instrumental e Final podem permanecer somente com acordes.'].join(' ') });
-      return mergeRecoveredSections(data, normalizeMusicAIResponse(raw));
+      return mergeRecoveredSections(data, normalizeMusicAIResponse(raw, { sourceType: 'source-url' }));
     } catch (error) { console.warn('Recuperação das pistas vocais não encontrou evidência utilizável:', error?.code || error?.message || error); return data; }
   }
   async recoverVideo(data, input = {}) {
-    if (data?.video?.url || data?.video?.videoId || !this.service?.provider?.analyzeSong) return data;
+    if (canonicalVideoOrNull(data?.video) || !this.service?.provider?.analyzeSong) return sanitizeRecoveredVideoData(data);
     if (input.sourceUrl && this.service.provider.lookupEmbeddedVideo) {
-      return this.service.provider.lookupEmbeddedVideo(input, data);
+      return sanitizeRecoveredVideoData(await this.service.provider.lookupEmbeddedVideo(input, data));
     }
     const title = String(data?.title || '').trim(); const artist = String(data?.artist || '').trim(); if (!title || !artist) return data;
     const query = encodeURIComponent(`${title} ${artist}`);
     try {
       const raw = await this.service.provider.analyzeSong({ ...input, rawInput: `https://www.youtube.com/results?search_query=${query}`, sourceUrl: `https://www.youtube.com/results?search_query=${query}`, youtubeUrl: null, sourceType: 'source-url', songQuery: null, songIdentity: null, manualBpm: null, pastedText: [`BUSCA DE VÍDEO PARA: ${title} — ${artist}.`, 'Use esta página somente para localizar um resultado real do YouTube que corresponda claramente ao mesmo título e artista.', 'Retorne video.url/video.videoId somente quando houver correspondência comprovável. Não invente ID e não use a URL da página de resultados como vídeo.'].join(' ') });
-      return mergeRecoveredVideo(data, normalizeMusicAIResponse(raw));
+      return mergeRecoveredVideo(data, normalizeMusicAIResponse(raw, { sourceType: 'source-url' }));
     } catch (error) { console.warn('Busca complementar do vídeo não encontrou evidência utilizável:', error?.code || error?.message || error); return data; }
   }
   analyze(input) {
@@ -108,15 +131,24 @@ export class EnhancedMusicAIService {
     let data = result?.data || {};
     const recoveryInput = { ...result.input, requestContext: input.requestContext, onProgress: input.onProgress };
     if (data.provenance?.sourceRead !== 'unavailable') {
+      // Só etapas aplicáveis consomem orçamento: sem fonte não há segunda
+      // leitura vocal e com vídeo já encontrado não há busca complementar.
       const stages = [
-        ['vocal-cues', 'Conferindo a organização da cifra…', scoped => this.recoverVocalCues(data, scoped)],
-        ['video-lookup', 'Procurando o vídeo de referência…', scoped => this.recoverVideo(data, scoped)]
+        ...(recoveryInput.sourceUrl && !hasIdeMusicVocalCues(data)
+          ? [['vocal-cues', 'Conferindo a organização da cifra…', scoped => this.recoverVocalCues(data, scoped)]]
+          : []),
+        ...(!canonicalVideoOrNull(data?.video)
+          ? [['video-lookup', 'Procurando o vídeo de referência…', scoped => this.recoverVideo(data, scoped)]]
+          : [])
       ];
-      for (const [stage, message, recover] of stages) {
-        if (input.requestContext.deadline - Date.now() < 12000) break;
+      for (let index = 0; index < stages.length; index += 1) {
+        const [stage, message, recover] = stages[index];
+        const remainingMs = input.requestContext.deadline - Date.now();
+        const budgetMs = enrichmentStageBudgetMs(remainingMs, stages.length - index);
+        if (!budgetMs) break;
         input.onProgress?.({ stage, message });
-        try { data = await runMusicAIRequest(recoveryInput, recover, { timeoutMs: 10000, child: true }); }
-        catch { /* Keep the useful primary result when optional enrichment fails. */ }
+        try { data = await runMusicAIRequest(recoveryInput, recover, { timeoutMs: budgetMs, child: true }); }
+        catch { /* Enriquecimento é opcional: preserva o resultado principal. */ }
       }
     }
     assertMusicAIRequest(input);
