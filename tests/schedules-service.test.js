@@ -116,6 +116,15 @@ test('lista elegíveis apenas ativos, com função e disponíveis', async () => 
   assert.deepEqual(eligible.map(item => item.id), ['u1']);
 });
 
+test('pickerCandidates separa disponíveis de indisponíveis para exceção', async () => {
+  const repository = fakeRepository();
+  const service = new ScheduleService(repository);
+  const data = await service.load({ uid: 'admin' }, { role: 'SUPER_ADMIN' });
+  const candidates = service.pickerCandidates('fn_back', data.schedules[0].event, data);
+  assert.deepEqual(candidates.available.map(item => item.id), ['u1']);
+  assert.deepEqual(candidates.unavailable.map(item => item.id), ['u2']);
+});
+
 test('edição consulta somente a escala e os dados atuais da pessoa selecionada', async () => {
   const repository = fakeRepository();
   const service = new ScheduleService(repository);

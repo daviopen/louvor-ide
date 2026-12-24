@@ -38,18 +38,21 @@ test('listagem e edição de escala ficam separadas por scheduleId', () => {
 });
 
 test('seleção normal usa somente elegíveis em modal visual com nome e avatar', () => {
-  assert.match(page, /service\.eligibleUsers/);
+  assert.match(page, /service\.pickerCandidates/);
   assert.match(page, /schedule-person-trigger/);
   assert.match(page, /schedule-person-option/);
   assert.match(page, /renderAvatar/);
-  assert.match(page, /data-modal-action=\"select-person\"/);
+  assert.match(page, /select-person/);
   assert.match(page, /schedule-person-backdrop/);
   assert.match(page, /aria-modal=\"true\"/);
   assert.doesNotMatch(page, /data-user-combobox/);
   assert.doesNotMatch(page, /<datalist/);
-  assert.doesNotMatch(page, /data-exception-user/);
-  assert.doesNotMatch(page, /assign-exception/);
-  assert.doesNotMatch(page, /Exceção administrativa/);
+  assert.match(page, /pickerCandidates/);
+  assert.match(page, /data-person-search/);
+  assert.match(page, /select-exception/);
+  assert.match(page, /Exceção administrativa/);
+  assert.match(page, /exceptionReasonDialog/);
+  assert.match(page, /override:true,reason/);
 });
 
 test('modal pode ser cancelado por clique fora, botão fechar ou Esc', () => {

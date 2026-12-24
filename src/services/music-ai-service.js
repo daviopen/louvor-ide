@@ -1,6 +1,6 @@
 import { assertMusicAIRequest, runMusicAIRequest } from './music-ai-request.js';
 import FirebaseMusicAIProvider, { buildChordSourceCandidates } from './firebase-music-ai-provider.js';
-import { normalizeMusicAIResponse, normalizeBpm, extractYouTubeVideoId } from './music-ai-schema.js';
+import { normalizeMusicAIResponse, normalizeBpm, extractYouTubeVideoId, stripUrlTracking } from './music-ai-schema.js';
 
 const DUPLICATE_WINDOW_MS = 5000;
 const RATE_WINDOW_MS = 60000;
@@ -9,7 +9,11 @@ const RETRY_DELAY_MS = 1200;
 const FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 // QUOTA entra porque a cota do Gemini é por modelo: o modelo alternativo
 // pode responder mesmo com o primário limitado (falha vista em produção).
-const RETRYABLE_PROVIDER_CODES = new Set(['UNAVAILABLE', 'TIMEOUT', 'SOURCE_UNAVAILABLE', 'QUOTA']);
+// INVALID_RESPONSE (JSON/schema/retorno vazio do modelo) também é transitório:
+// repetir uma vez ou trocar de modelo costuma resolver. Erros de configuração
+// (App Check, chave, serviço desabilitado) NÃO entram: repetir só repete a falha.
+const RETRYABLE_PROVIDER_CODES = new Set(['UNAVAILABLE', 'TIMEOUT', 'SOURCE_UNAVAILABLE', 'QUOTA', 'INVALID_RESPONSE']);
+const CONFIGURATION_ERROR_RE = /app[-\s]?check|api[-\s]?key|invalid-api-key|permission[-\s]?denied|unauthorized|forbidden|disabled|not[-\s]?configured|firebase[-\s]?not[-\s]?ready|configura/i;
 let activeRequest = null;
 let activeContext = null;
 let lastFingerprint = '';
@@ -18,16 +22,6 @@ const requestTimes = [];
 
 const CHORD_TOKEN_RE = /^(?:[A-G](?:#|b)?)(?:(?:m|maj|min|dim|aug|sus|add|M)?(?:\d{0,2})?(?:[#b+\-º°()]*)?)(?:\/[A-G](?:#|b)?)?$/u;
 const MUSIC_METADATA_RE = /^(?:tom|capotraste|afina[cç][aã]o|bpm|compasso|tuning|key)\s*:/iu;
-
-function validHttpUrl(value) {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return ['http:', 'https:'].includes(url.protocol) ? url.toString() : null;
-  } catch {
-    return null;
-  }
-}
 
 function compactText(value, max = 30000) {
   return String(value || '').trim().slice(0, max);
@@ -125,6 +119,90 @@ export function extractLyricsFromPastedMusicText(value) {
   return lyrics || null;
 }
 
+const URL_IN_TEXT_RE = /https?:\/\/[^\s<>"']+/i;
+const BARE_CIFRACLUB_RE = /\b(?:www\.|m\.)?cifraclub\.com\.br(?:\/[^\s<>"']*)?/i;
+// Texto ao redor do link além disto é tratado como cifra/letra colada que
+// apenas menciona uma URL, não como um link compartilhado com uma frase curta.
+const MAX_TEXT_AROUND_EXTRACTED_URL = 160;
+
+function trimUrlPunctuation(candidate) {
+  let url = String(candidate || '').trim();
+  while (url && /[.,;:!?]$/.test(url)) url = url.slice(0, -1);
+  for (const [open, close] of [['(', ')'], ['[', ']'], ['{', '}']]) {
+    while (url.endsWith(close) && url.split(close).length > url.split(open).length) url = url.slice(0, -1);
+  }
+  return url;
+}
+
+export function isCifraClubHost(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/^www\./, '');
+  return host === 'cifraclub.com.br' || host.endsWith('.cifraclub.com.br');
+}
+
+/**
+ * Canonicaliza uma URL de entrada: remove fragmento e parâmetros de tracking,
+ * força https/www no Cifra Club e reduz o YouTube ao watch canônico quando o
+ * ID é válido. Retorna null para qualquer coisa que não seja http/https.
+ */
+export function canonicalizeMusicAIUrl(value) {
+  const candidate = trimUrlPunctuation(value);
+  const withProtocol = candidate && !/^https?:\/\//i.test(candidate) && BARE_CIFRACLUB_RE.test(candidate)
+    ? `https://${candidate}`
+    : candidate;
+  const cleaned = stripUrlTracking(withProtocol);
+  if (!cleaned) return null;
+  try {
+    const url = new URL(cleaned);
+    if (isCifraClubHost(url.hostname)) {
+      url.protocol = 'https:';
+      url.hostname = 'www.cifraclub.com.br';
+      if (url.pathname !== '/' && !url.pathname.endsWith('/') && !/\.[a-z0-9]+$/i.test(url.pathname)) url.pathname += '/';
+      return url.toString();
+    }
+    const videoId = extractYouTubeVideoId(cleaned);
+    if (videoId && /^[A-Za-z0-9_-]{11}$/.test(videoId)) {
+      return `https://www.youtube.com/watch?v=${videoId}`;
+    }
+    return cleaned;
+  } catch {
+    return null;
+  }
+}
+
+export const CIFRACLUB_LINK_HINT = 'Informe o link completo da música no Cifra Club, com artista e música (ex.: https://www.cifraclub.com.br/artista/musica/). Links só do artista ou da página inicial não têm a cifra para analisar.';
+
+/** Erro acionável quando o link do Cifra Club não aponta para uma música. */
+export function cifraClubLinkError(value) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (!isCifraClubHost(url.hostname)) return null;
+    const segments = url.pathname.split('/').filter(Boolean);
+    return segments.length >= 2 ? null : CIFRACLUB_LINK_HINT;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Extrai a primeira URL de um texto curto ("segue o link: …") e aceita
+ * Cifra Club sem protocolo ("cifraclub.com.br/artista/musica").
+ */
+export function extractFirstUrlFromText(value) {
+  const text = String(value || '');
+  const urlMatch = text.match(URL_IN_TEXT_RE);
+  const bareMatch = text.match(BARE_CIFRACLUB_RE);
+  const match = urlMatch && bareMatch
+    ? (urlMatch.index <= bareMatch.index ? urlMatch : bareMatch)
+    : (urlMatch || bareMatch);
+  if (!match) return null;
+  const candidate = trimUrlPunctuation(match[0]);
+  const surrounding = `${text.slice(0, match.index)} ${text.slice(match.index + match[0].length)}`.trim();
+  if (surrounding.length > MAX_TEXT_AROUND_EXTRACTED_URL) return null;
+  const withProtocol = /^https?:\/\//i.test(candidate) ? candidate : `https://${candidate}`;
+  return canonicalizeMusicAIUrl(withProtocol);
+}
+
 export function classifyMusicAIInput(value) {
   const rawInput = compactText(value);
   if (!rawInput) {
@@ -136,23 +214,25 @@ export function classifyMusicAIInput(value) {
       manualBpm: null,
       sourceType: null,
       songQuery: null,
-      songIdentity: null
+      songIdentity: null,
+      validationError: null
     };
   }
 
-  const singleLine = !/[\r\n]/.test(rawInput) ? rawInput : '';
-  const detectedUrl = validHttpUrl(singleLine);
+  const detectedUrl = extractFirstUrlFromText(rawInput);
   if (detectedUrl) {
     const youtubeVideoId = extractYouTubeVideoId(detectedUrl);
+    const sourceUrl = youtubeVideoId ? null : detectedUrl;
     return {
       rawInput,
       pastedText: '',
-      sourceUrl: youtubeVideoId ? null : detectedUrl,
+      sourceUrl,
       youtubeUrl: youtubeVideoId ? detectedUrl : null,
       manualBpm: null,
       sourceType: youtubeVideoId ? 'youtube-url' : 'source-url',
       songQuery: null,
-      songIdentity: null
+      songIdentity: null,
+      validationError: cifraClubLinkError(sourceUrl)
     };
   }
 
@@ -166,7 +246,8 @@ export function classifyMusicAIInput(value) {
     manualBpm: null,
     sourceType,
     songQuery,
-    songIdentity: songQuery ? parseSongQueryIdentity(songQuery) : null
+    songIdentity: songQuery ? parseSongQueryIdentity(songQuery) : null,
+    validationError: null
   };
 }
 
@@ -184,6 +265,8 @@ function fingerprint(input) {
 
 function enrichNormalizedData(data, input) {
   const enriched = { ...data };
+  // Defesa em profundidade: letra só existe a partir de texto colado.
+  if (input.sourceType !== 'pasted-text') enriched.lyrics = null;
   if (input.sourceType === 'song-query' && input.songIdentity) {
     enriched.title ||= input.songIdentity.title;
     enriched.artist ||= input.songIdentity.artist;
@@ -230,8 +313,12 @@ function notifyProgress(input, stage, message) {
   } catch {}
 }
 
-function isRetryableProviderError(error) {
-  return RETRYABLE_PROVIDER_CODES.has(String(error?.code || '').toUpperCase());
+export function isRetryableProviderError(error) {
+  if (!RETRYABLE_PROVIDER_CODES.has(String(error?.code || '').toUpperCase())) return false;
+  // Um INVALID_RESPONSE cuja causa é configuração (ex.: chave inválida
+  // classificada como "invalid") não deve repetir nem trocar de modelo.
+  const detail = `${error?.code || ''} ${error?.message || ''} ${error?.cause?.code || ''} ${error?.cause?.message || ''}`;
+  return !CONFIGURATION_ERROR_RE.test(detail);
 }
 
 export class MusicAIService {
@@ -244,13 +331,15 @@ export class MusicAIService {
   validateInput(input = {}) {
     if (Object.prototype.hasOwnProperty.call(input, 'rawInput')) {
       const normalized = classifyMusicAIInput(input.rawInput);
-      const errors = normalized.rawInput ? [] : ['Informe o nome da música, artista, link do YouTube, link da cifra ou cole a cifra.'];
+      const errors = [];
+      if (!normalized.rawInput) errors.push('Informe o nome da música, artista, link do YouTube, link da cifra ou cole a cifra.');
+      if (normalized.validationError) errors.push(normalized.validationError);
       return { errors, normalized };
     }
 
     const pastedText = compactText(input.pastedText);
-    const sourceUrl = validHttpUrl(input.sourceUrl);
-    const youtubeUrl = validHttpUrl(input.youtubeUrl);
+    const sourceUrl = canonicalizeMusicAIUrl(input.sourceUrl);
+    const youtubeUrl = canonicalizeMusicAIUrl(input.youtubeUrl);
     const manualBpm = normalizeBpm(input.manualBpm);
     const errors = [];
 
@@ -258,6 +347,8 @@ export class MusicAIService {
     if (input.sourceUrl && !sourceUrl) errors.push('A URL de cifra/referência não é válida.');
     if (input.youtubeUrl && !youtubeUrl) errors.push('A URL do YouTube não é válida.');
     if (youtubeUrl && !extractYouTubeVideoId(youtubeUrl)) errors.push('Informe uma URL válida do YouTube.');
+    const linkError = cifraClubLinkError(sourceUrl);
+    if (linkError) errors.push(linkError);
     if (input.manualBpm && !manualBpm) errors.push('O BPM deve ser um número inteiro entre 30 e 260.');
 
     return {
@@ -270,7 +361,8 @@ export class MusicAIService {
         manualBpm,
         sourceType: sourceUrl ? 'source-url' : (youtubeUrl ? 'youtube-url' : 'pasted-text'),
         songQuery: null,
-        songIdentity: null
+        songIdentity: null,
+        validationError: linkError
       }
     };
   }
@@ -348,7 +440,7 @@ export class MusicAIService {
 
       try {
         const { raw, provider } = await this._analyzeWithResilience(providerInput);
-        const data = enrichNormalizedData(normalizeMusicAIResponse(raw), normalized);
+        const data = enrichNormalizedData(normalizeMusicAIResponse(raw, { sourceType: normalized.sourceType }), normalized);
         if (!bestFallback) bestFallback = { data, provider };
         if (!hasUsefulChordDetail(data)) continue;
 
@@ -376,7 +468,7 @@ export class MusicAIService {
 
     const providerInput = { ...normalized, onProgress, requestContext };
     const { raw, provider } = await this._analyzeWithResilience(providerInput);
-    const data = discardSparseChord(enrichNormalizedData(normalizeMusicAIResponse(raw), normalized), normalized);
+    const data = discardSparseChord(enrichNormalizedData(normalizeMusicAIResponse(raw, { sourceType: normalized.sourceType }), normalized), normalized);
     return { data, provider };
   }
 
@@ -420,7 +512,7 @@ export class MusicAIService {
 
     const request = this._analyzeWithResilience(providerInput)
       .then(({ raw, provider }) => {
-        const data = enrichNormalizedData(normalizeMusicAIResponse(raw), normalized);
+        const data = enrichNormalizedData(normalizeMusicAIResponse(raw, { sourceType: normalized.sourceType }), normalized);
         return { data, provider: provider.getMetadata(), input: normalized };
       })
       .finally(() => { if (activeRequest === request) activeRequest = null; });

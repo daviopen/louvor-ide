@@ -9,7 +9,7 @@ const orderModule = fs.readFileSync(path.join(root, 'src', 'js', 'modules', 'fun
 const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
 
 test('ordem de exibição possui tela administrativa dedicada', () => {
-  assert.match(moduleHtml, /function-display-order\.js\?v=20260901-display-order/);
+  assert.match(moduleHtml, /function-display-order\.js\?v=20261224-round2/);
   assert.match(orderModule, /tab === 'display-order'/);
   assert.match(orderModule, /Ordem de Exibição/);
   assert.match(orderModule, /Aplicar ordem sugerida/);

@@ -71,7 +71,11 @@ function injectStyles() {
     .ai-import__thinking strong { display:block; margin-bottom:3px; font-size:var(--ide-font-size-sm); }
     .ai-import__thinking span { display:block; color:var(--ide-text-secondary); font-size:var(--ide-font-size-xs); line-height:1.45; }
     .ai-import__review { margin-top:var(--ide-space-4); padding:12px 14px; border-left:4px solid var(--ide-primary); border-radius:var(--ide-radius-md); background:var(--ide-surface); color:var(--ide-text-primary); font-size:var(--ide-font-size-sm); line-height:1.5; white-space:pre-line; }
+    .ai-import__review:focus { outline:2px solid color-mix(in srgb, var(--ide-primary) 45%, transparent); outline-offset:2px; }
     .ai-import__review[data-status="inconsistent"] { border-left-color:var(--ide-danger, #b42318); }
+    .ai-import__chord-preview { margin-top:10px; white-space:normal; }
+    .ai-import__chord-preview summary { cursor:pointer; font-weight:700; }
+    .ai-import__chord-preview pre { margin:8px 0 0; padding:10px 12px; max-height:320px; overflow:auto; border:1px solid var(--ide-border); border-radius:var(--ide-radius-md); background:var(--ide-surface-secondary); font:inherit; white-space:pre-wrap; overflow-wrap:anywhere; }
     @keyframes ai-import-spin { to { transform:rotate(360deg); } }
     @media (prefers-reduced-motion:reduce){.ai-import__thinking-icon i{animation:none}}
     @media (max-width:700px){.ai-import__top{flex-direction:column}.ai-import__toggle,.ai-import__analyze,.ai-import__apply{width:100%}.ai-import__thinking{align-items:flex-start}}
@@ -530,6 +534,45 @@ function confidenceLabel(value) {
   return 'não confirmado';
 }
 
+function currentFormValues() {
+  if (typeof document === 'undefined') return {};
+  const values = {};
+  for (const id of ['titulo', 'artista', 'tom', 'tema', 'cifra', 'letra', 'link']) {
+    values[id] = document.getElementById(id)?.value || '';
+  }
+  return values;
+}
+
+/**
+ * Lista, antes de aplicar, quais campos do formulário serão preenchidos
+ * (estavam vazios) ou substituídos (já tinham outro valor). Campos sem
+ * sugestão ou já iguais ao formulário não entram na lista.
+ */
+export function describeReviewFields(data = {}, input = {}, currentValues = {}, harmonicValid = true) {
+  const candidates = [
+    ['titulo', 'nome', data.title],
+    ['artista', 'artista', data.artist],
+    ['tom', 'tom original', data.originalKey],
+    ['tema', 'tema', data.theme],
+    ['cifra', 'cifra', harmonicValid !== false ? composeCanonicalChordSheet(data) : ''],
+    ['letra', 'letra', data.lyrics],
+    ['link', 'link do vídeo', resolveReferenceLink(data, input)]
+  ];
+  const filled = [];
+  const replaced = [];
+  for (const [id, label, suggestion] of candidates) {
+    const next = String(suggestion || '').trim();
+    if (!next) continue;
+    const current = String(currentValues?.[id] || '').trim();
+    if (current === next) continue;
+    (current ? replaced : filled).push(label);
+  }
+  const parts = [];
+  if (filled.length) parts.push(`serão preenchidos: ${filled.join(', ')}`);
+  if (replaced.length) parts.push(`serão substituídos: ${replaced.join(', ')}`);
+  return parts.length ? `Campos do formulário — ${parts.join('; ')}.` : 'Nenhum campo do formulário será alterado.';
+}
+
 function reviewSummary(result) {
   const { data, input } = result;
   const confidence = buildFieldConfidence(data, input);
@@ -538,6 +581,7 @@ function reviewSummary(result) {
   const lines = [
     `Nome: ${data.title || 'não identificado'}`,
     `Artista: ${data.artist || 'não identificado'}`,
+    `Tema: ${data.theme || 'não identificado'}`,
     ...(data.provenance?.sourceRead === 'unavailable' ? ['Leitura da fonte: não confirmada; nome e artista inferidos do link.'] : []),
     `Tom original: ${data.originalKey || 'não identificado'} — ${confidenceLabel(confidence.originalKey)}`,
     `Forma encontrada: ${data.chordFormKey || 'não identificada'} — ${confidenceLabel(confidence.chordFormKey)}`,
@@ -545,9 +589,30 @@ function reviewSummary(result) {
     `Validação harmônica: ${harmonic.message}`,
     `Cifra final: ${composeCanonicalChordSheet(data) ? `normalizada para ${data.originalKey || 'o tom identificado'}` : 'não disponível'}`,
     `Vídeo: ${resolveReferenceLink(data, input) ? `encontrado — ${confidenceLabel(confidence.video)}` : 'não encontrado'}`,
-    `Fonte: ${input.sourceUrl || input.youtubeUrl || 'entrada informada pelo usuário'}`
+    `Fonte: ${input.sourceUrl || input.youtubeUrl || 'entrada informada pelo usuário'}`,
+    describeReviewFields(data, input, currentFormValues(), harmonic.valid)
   ];
   return { text: lines.join('\n'), confidence, harmonic };
+}
+
+function renderReview(review, result, summary, extraText = '') {
+  review.replaceChildren();
+  const summaryText = document.createElement('div');
+  summaryText.textContent = extraText ? `${summary.text}\n\n${extraText}` : summary.text;
+  review.appendChild(summaryText);
+  const chordSheet = composeCanonicalChordSheet(result.data);
+  if (chordSheet) {
+    const details = document.createElement('details');
+    details.className = 'ai-import__chord-preview';
+    const toggle = document.createElement('summary');
+    toggle.textContent = 'Prévia da cifra';
+    const preview = document.createElement('pre');
+    preview.textContent = chordSheet;
+    details.append(toggle, preview);
+    review.appendChild(details);
+  }
+  review.dataset.status = summary.harmonic.status;
+  review.hidden = false;
 }
 
 function applySuggestion(result) {
@@ -601,8 +666,8 @@ function createPanel() {
     <div class="ai-import__body" id="ai-import-body">
       <div class="ai-import__field">
         <label for="ai-universal-input">Informe a música</label>
-        <textarea id="ai-universal-input" placeholder="Cole um link do YouTube, link da cifra, a própria cifra ou digite o nome da música e artista.\n\nEx.: Jesus, Filho de Deus — Fernandinho"></textarea>
-        <span class="ai-import__hint">Não precisa escolher o tipo de entrada. O sistema reconhece automaticamente e você poderá revisar tudo antes de salvar.</span>
+        <textarea id="ai-universal-input" aria-describedby="ai-import-hint" placeholder="Cole um link do YouTube, link da cifra, a própria cifra ou digite o nome da música e artista.\n\nEx.: Jesus, Filho de Deus — Fernandinho"></textarea>
+        <span class="ai-import__hint" id="ai-import-hint">Não precisa escolher o tipo de entrada. O sistema reconhece automaticamente e você poderá revisar tudo antes de salvar.</span>
         <div class="ai-import__examples" aria-hidden="true">
           <span><i class="fa-brands fa-youtube"></i> YouTube</span>
           <span><i class="fa-solid fa-link"></i> Link da cifra</span>
@@ -619,7 +684,7 @@ function createPanel() {
         <div class="ai-import__thinking-icon" aria-hidden="true"><i class="fa-solid fa-circle-notch"></i></div>
         <div><strong>A IA está analisando a música…</strong><span>Entendendo sua entrada, identificando a música, confirmando o tom real e organizando a cifra no padrão do IDE Music.</span></div>
       </div>
-      <div class="ai-import__review" hidden></div>
+      <div class="ai-import__review" hidden tabindex="-1" role="region" aria-label="Revisão da análise com IA"></div>
     </div>`;
   return panel;
 }
@@ -661,25 +726,34 @@ export function mountMusicAIImport({ service = new MusicAIService() } = {}) {
     pendingResult = null;
     apply.hidden = true;
     review.hidden = true;
+    input.removeAttribute('aria-invalid');
   });
 
   apply.addEventListener('click', () => {
     if (!pendingResult) return;
-    const { applied, harmonic } = applySuggestion(pendingResult);
+    const result = pendingResult;
+    // Resumo calculado antes de aplicar, para a lista de campos
+    // preenchidos/substituídos refletir o formulário como ele estava.
+    const summary = reviewSummary(result);
+    const { applied, harmonic } = applySuggestion(result);
     if (harmonic.valid === false) {
       state.textContent = 'Os dados básicos foram aplicados, mas a cifra foi bloqueada porque tom, forma e capotraste são inconsistentes. Revise a fonte.';
     } else {
       state.textContent = 'Sugestões aplicadas ao formulário. Revise os dados antes de salvar.';
     }
-    review.hidden = false;
-    const summary = reviewSummary(pendingResult);
-    review.dataset.status = summary.harmonic.status;
-    review.textContent = `${summary.text}\n\nCampos aplicados: ${applied.length ? applied.join(', ') : 'nenhum'}.`;
+    renderReview(review, result, summary, `Campos aplicados: ${applied.length ? applied.join(', ') : 'nenhum'}.`);
     apply.hidden = true;
     pendingResult = null;
   });
 
   analyze.addEventListener('click', async () => {
+    if (!String(input?.value || '').trim()) {
+      input?.setAttribute('aria-invalid', 'true');
+      state.textContent = 'Informe o link da música no Cifra Club para analisar, ou continue pelo cadastro manual.';
+      input?.focus();
+      return;
+    }
+    input?.removeAttribute('aria-invalid');
     const user = window.firebase?.auth?.().currentUser;
     if (!user?.uid) {
       state.textContent = 'Sua sessão expirou. Entre novamente para usar a importação com IA.';
@@ -701,17 +775,16 @@ export function mountMusicAIImport({ service = new MusicAIService() } = {}) {
       });
       pendingResult = result;
       const summary = reviewSummary(result);
-      review.dataset.status = summary.harmonic.status;
-      review.textContent = summary.text;
-      review.hidden = false;
+      renderReview(review, result, summary);
       apply.hidden = false;
       state.textContent = result.data.provenance?.sourceRead === 'unavailable'
         ? 'Não foi possível ler a cifra. Apenas nome e artista foram inferidos do link. Revise-os antes de aplicar; tom e acordes não foram preenchidos.'
         : summary.harmonic.valid === false
         ? 'Encontrei uma inconsistência harmônica. Você pode aplicar os dados básicos, mas a cifra ficará bloqueada até revisão.'
         : 'Análise concluída. Revise os dados abaixo e escolha se deseja aplicá-los ao formulário.';
-      apply.focus();
+      review.focus();
     } catch (error) {
+      if (error?.code === 'VALIDATION') input?.setAttribute('aria-invalid', 'true');
       console.warn('Importação assistida indisponível:', error?.code || error?.message || error);
       state.textContent = `${error?.message || 'A IA está indisponível no momento.'} Você pode continuar normalmente pelo cadastro manual.`;
       review.hidden = false;

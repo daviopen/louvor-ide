@@ -203,7 +203,8 @@
       console.error('Falha ao salvar ordem das funções.', error);
       button.disabled = false;
       button.innerHTML = original;
-      if (typeof scope.alert === 'function') scope.alert(error.message || 'Não foi possível salvar a ordem das funções.');
+      const dialog = scope.MusicIdeConfirm;
+      if (dialog && typeof dialog.notify === 'function') dialog.notify(error.message || 'Não foi possível salvar a ordem das funções.', 'error');
     }
   }
 

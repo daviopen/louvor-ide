@@ -88,11 +88,39 @@ test('dashboard não depende de repintar elementos ocultos após auth no iOS sta
   assert.doesNotMatch(dashboard, /html\.auth-pending body > \*\s*\{[^}]*visibility:\s*hidden/is);
 });
 
-test('service worker não intercepta fetch nem cria cache de aplicação obsoleto', () => {
+test('service worker precacheia só offline/manifesto/ícones e trata fetch sem servir HTML velho', () => {
   const worker = read('src/pwa/service-worker.js');
   assert.match(worker, /addEventListener\('install'/);
   assert.match(worker, /addEventListener\('activate'/);
-  assert.doesNotMatch(worker, /addEventListener\(['"]fetch/);
+  assert.match(worker, /addEventListener\('fetch'/);
+  assert.match(worker, /CACHE_VERSION = 'ide-music-pwa-v3'/);
+  assert.match(worker, /'\/offline\.html'/);
+  assert.match(worker, /'\/manifest\.webmanifest'/);
+  assert.match(worker, /'\/icons\/icon-512\.png'/);
+  // Nenhuma página/asset da aplicação no precache.
+  assert.doesNotMatch(worker, /PRECACHE_URLS = \[[^\]]*'(?:\/index\.html|\/login\.html|\/js\/|\/styles\/)/s);
+});
+
+test('página offline é autossuficiente e o build a copia para a raiz sem injeção PWA', () => {
+  const offline = read('src/pages/offline.html');
+  assert.match(offline, /Sem conexão/);
+  assert.match(offline, /data-ide-pwa-head/);
+  // Sem scripts/estilos externos: precisa renderizar só do precache.
+  assert.doesNotMatch(offline, /<script[^>]+src=/);
+  assert.doesNotMatch(offline, /<link[^>]+rel="stylesheet"/);
+  // Injeção do build é idempotente pelo marcador: offline.html não ganha
+  // pwa-runtime/notificações (que falhariam sem rede).
+  assert.equal(injectPwaHead(offline), offline);
+  const makefile = read('Makefile');
+  assert.match(makefile, /cp -r src\/pages\/\* \.\//);
+});
+
+test('ícones têm cache público de ~30 dias no hosting', () => {
+  const firebase = JSON.parse(read('firebase.json'));
+  const icons = firebase.hosting.headers.find(rule => rule.source === '/icons/**');
+  assert.ok(icons, 'regra de cache de ícones existe');
+  const cacheControl = icons.headers.find(header => header.key === 'Cache-Control');
+  assert.equal(cacheControl.value, 'public, max-age=2592000');
 });
 
 test('Central de Ajuda informa a logo oficial e a reinstalação do atalho antigo', () => {

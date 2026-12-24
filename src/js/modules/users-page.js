@@ -33,6 +33,17 @@
   function canEdit(profile) { return Boolean(scope.MusicIdeUserService && scope.MusicIdeUserService.canManageUsers(profile)); }
   function canEditFunctions(profile) { return Boolean(scope.MusicIdeMinistryFunctions && scope.MusicIdeMinistryFunctions.canManageMinistryFunctions(profile)); }
   function toast(message, type = 'success') { const node = el('users-toast'); node.textContent = message; node.dataset.type = type; node.hidden = false; clearTimeout(toast.timer); toast.timer = setTimeout(() => { node.hidden = true; }, 6000); }
+
+  // Confirmação no modal compartilhado; sem o módulo, não executa a ação.
+  async function confirmAction(options) {
+    const dialog = scope.MusicIdeConfirm;
+    if (!dialog || typeof dialog.confirmAction !== 'function') {
+      console.error('Módulo de confirmação (confirm-dialog.js) não carregado; ação cancelada por segurança.');
+      toast('Confirmação indisponível no momento. Recarregue a página e tente novamente.', 'error');
+      return false;
+    }
+    return dialog.confirmAction(options);
+  }
   function setBusy(busy) { el('users-loading').hidden = !busy; el('users-content').setAttribute('aria-busy', String(busy)); }
   function defaultPermissions() { return scope.MusicIdeUserService?.DEFAULT_MEMBER_PERMISSIONS || FALLBACK_DEFAULT_PERMISSIONS; }
   function clearUserFormFeedback() { const node = el('user-form-feedback'); if (node) node.remove(); }
@@ -169,7 +180,7 @@
       if (button.dataset.action === 'edit') {
         const user = findUser(button.dataset.id); if (user) openForm(user);
       } else if (button.dataset.action === 'password') {
-        if (!scope.confirm(`Solicitar ao Firebase um e-mail de redefinição de senha para ${button.dataset.email}?`)) return;
+        if (!await confirmAction({ title: 'Redefinir senha', message: `Solicitar ao Firebase um e-mail de redefinição de senha para ${button.dataset.email}?`, confirmLabel: 'Enviar e-mail' })) return;
         button.disabled = true;
         try {
           await service.sendPasswordReset(button.dataset.email, button.dataset.id);
@@ -179,7 +190,7 @@
         }
       } else if (button.dataset.action === 'status') {
         const active = button.dataset.active === 'true';
-        if (!scope.confirm(`${active ? 'Reativar' : 'Inativar'} este usuário? O histórico será preservado.`)) return;
+        if (!await confirmAction({ title: active ? 'Reativar usuário' : 'Inativar usuário', message: `${active ? 'Reativar' : 'Inativar'} este usuário? O histórico será preservado.`, confirmLabel: active ? 'Reativar' : 'Inativar', danger: !active })) return;
         await service.setActive(button.dataset.id, active);
         toast(active ? 'Usuário reativado.' : 'Usuário inativado sem exclusão de histórico.');
         await load({ force: true });
@@ -197,7 +208,7 @@
   async function openFunctionsDialog() { const editable = canEditFunctions(scope.currentMusicIdeProfile); el('function-form').hidden = !editable; resetFunctionForm(); el('functions-dialog').showModal(); try { await loadFunctions({ seedDefaults: true }); if (editable) el('function-name').focus(); } catch (error) { console.error(error); toast(error.message || 'Não foi possível carregar as funções ministeriais.', 'error'); } }
   function beginFunctionEdit(functionId) { const fn = state.functions.find(item => item.id === functionId); if (!fn) return; state.editingFunctionId = fn.id; el('function-id').value = fn.id; el('function-name').value = fn.name; el('function-slug').value = fn.slug; el('function-submit').textContent = 'Salvar alterações'; el('function-cancel').hidden = false; el('function-name').focus(); }
   async function submitFunction(event) { event.preventDefault(); if (!canEditFunctions(scope.currentMusicIdeProfile)) return; const name = el('function-name').value.trim(); const slug = el('function-slug').value.trim(); el('function-submit').disabled = true; try { if (state.editingFunctionId) { await ministryService.updateFunction(state.editingFunctionId, { name, ...(slug ? { slug } : {}) }); toast('Função ministerial atualizada.'); } else { const maxOrder = state.functions.reduce((max, item) => Math.max(max, Number(item.order) || 0), 0); await ministryService.createFunction({ name, ...(slug ? { slug } : {}), order: maxOrder + 10, active: true }); toast('Função ministerial adicionada.'); } resetFunctionForm(); await loadFunctions(); service.invalidateDirectoryCache(); await load({ force: true }); } catch (error) { console.error(error); toast(error.message || 'Não foi possível salvar a função ministerial.', 'error'); } finally { el('function-submit').disabled = false; } }
-  async function handleFunctionListClick(event) { const button = event.target.closest('button[data-function-action]'); if (!button || !canEditFunctions(scope.currentMusicIdeProfile)) return; const action = button.dataset.functionAction; const id = button.dataset.id; const index = state.functions.findIndex(item => item.id === id); if (index < 0) return; try { if (action === 'edit') return beginFunctionEdit(id); if (action === 'status') { const active = button.dataset.active === 'true'; const fn = state.functions[index]; if (!scope.confirm(`${active ? 'Reativar' : 'Inativar'} a função ${fn.name}? Os vínculos históricos serão preservados.`)) return; await ministryService.setFunctionActive(id, active); toast(active ? 'Função reativada.' : 'Função inativada sem apagar o histórico.'); } else if (action === 'up' || action === 'down') { const targetIndex = action === 'up' ? index - 1 : index + 1; if (targetIndex < 0 || targetIndex >= state.functions.length) return; const reordered = [...state.functions]; [reordered[index], reordered[targetIndex]] = [reordered[targetIndex], reordered[index]]; await ministryService.reorder(reordered.map(item => ({ functionId: item.id }))); toast('Ordem das funções atualizada.'); } await loadFunctions(); service.invalidateDirectoryCache(); await load({ force: true }); } catch (error) { console.error(error); toast(error.message || 'Não foi possível alterar a função ministerial.', 'error'); } }
+  async function handleFunctionListClick(event) { const button = event.target.closest('button[data-function-action]'); if (!button || !canEditFunctions(scope.currentMusicIdeProfile)) return; const action = button.dataset.functionAction; const id = button.dataset.id; const index = state.functions.findIndex(item => item.id === id); if (index < 0) return; try { if (action === 'edit') return beginFunctionEdit(id); if (action === 'status') { const active = button.dataset.active === 'true'; const fn = state.functions[index]; if (!await confirmAction({ title: active ? 'Reativar função' : 'Inativar função', message: `${active ? 'Reativar' : 'Inativar'} a função ${fn.name}? Os vínculos históricos serão preservados.`, confirmLabel: active ? 'Reativar' : 'Inativar', danger: !active })) return; await ministryService.setFunctionActive(id, active); toast(active ? 'Função reativada.' : 'Função inativada sem apagar o histórico.'); } else if (action === 'up' || action === 'down') { const targetIndex = action === 'up' ? index - 1 : index + 1; if (targetIndex < 0 || targetIndex >= state.functions.length) return; const reordered = [...state.functions]; [reordered[index], reordered[targetIndex]] = [reordered[targetIndex], reordered[index]]; await ministryService.reorder(reordered.map(item => ({ functionId: item.id }))); toast('Ordem das funções atualizada.'); } await loadFunctions(); service.invalidateDirectoryCache(); await load({ force: true }); } catch (error) { console.error(error); toast(error.message || 'Não foi possível alterar a função ministerial.', 'error'); } }
 
   function alignUsersNavigation() { const link = scope.document.querySelector('[data-nav-id="users"]'); if (!link) return false; scope.document.querySelectorAll('.ide-sidebar-link.active').forEach(item => { item.classList.remove('active'); item.removeAttribute('aria-current'); }); link.href = 'users.html'; link.classList.add('active'); link.setAttribute('aria-current', 'page'); return true; }
 

@@ -41,7 +41,7 @@
     if (scope.MusicIdeObservability) return;
     if (scope.document.querySelector('script[data-ide-observability]')) return;
     const script = scope.document.createElement('script');
-    script.src = '../js/modules/observability.js?v=20260825-observability';
+    script.src = '../js/modules/observability.js?v=20261224-round2';
     script.defer = true;
     script.setAttribute('data-ide-observability', 'true');
     scope.document.head.appendChild(script);
@@ -56,7 +56,7 @@
     const script = scope.document.createElement('script');
     script.src = params.get('tab') === 'routes'
       ? '../js/modules/route-access-page.js?v=20260902-firestore-access'
-      : '../js/modules/settings-page.js?v=20260827-settings-submenus';
+      : '../js/modules/settings-page.js?v=20261224-round2';
     script.defer = true;
     script.setAttribute('data-ide-settings-page', 'true');
     scope.document.head.appendChild(script);

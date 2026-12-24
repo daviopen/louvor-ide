@@ -162,6 +162,17 @@
     clearTimeout(toast.timer);
     toast.timer = setTimeout(() => { node.hidden = true; }, 4500);
   }
+
+  // Confirmação no modal compartilhado; sem o módulo, não executa a ação.
+  async function confirmAction(options) {
+    const dialog = scope.MusicIdeConfirm;
+    if (!dialog || typeof dialog.confirmAction !== 'function') {
+      console.error('Módulo de confirmação (confirm-dialog.js) não carregado; ação cancelada por segurança.');
+      toast('Confirmação indisponível no momento. Recarregue a página e tente novamente.', 'error');
+      return false;
+    }
+    return dialog.confirmAction(options);
+  }
   function setBusy(busy) {
     const node = el('unavailability-loading');
     if (node) node.hidden = !busy;
@@ -475,7 +486,7 @@
     };
     if (state.access.canManageOthers && targetUserId !== actorId()) {
       const action = state.editingId ? 'Alterar' : 'Registrar';
-      if (!scope.confirm(`${action} a indisponibilidade de ${personName(targetUserId)}? Esta ação ficará registrada na auditoria.`)) return;
+      if (!await confirmAction({ title: `${action} indisponibilidade`, message: `${action} a indisponibilidade de ${personName(targetUserId)}? Esta ação ficará registrada na auditoria.`, confirmLabel: action })) return;
     }
     el('unavailability-submit').disabled = true;
     try {
@@ -505,7 +516,7 @@
     if (button.dataset.unavailabilityAction !== 'delete') return;
     const target = record.userId === actorId() ? 'esta indisponibilidade' : `a indisponibilidade de ${personName(record.userId)}`;
     const suffix = record.userId !== actorId() ? ' A ação ficará registrada na auditoria.' : '';
-    if (!scope.confirm(`Excluir ${target}?${suffix}`)) return;
+    if (!await confirmAction({ title: 'Excluir indisponibilidade', message: `Excluir ${target}?${suffix}`, confirmLabel: 'Excluir', danger: true })) return;
     try {
       await service.remove(record.id, scope.currentMusicIdeUser, scope.currentMusicIdeProfile, { access: state.access });
       toast('Indisponibilidade excluída.');

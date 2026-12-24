@@ -7,9 +7,22 @@
 
   const REDACTED = '[REDACTED]';
   const SENSITIVE_KEY = /(password|passwd|pwd|secret|token|authorization|credential|cookie|session|api[-_]?key|private[-_]?key|access[-_]?token|refresh[-_]?token)/i;
+  const SENSITIVE_KEY_EXACT = /^(uid|user[-_]?id)$/i;
+  const EMAIL_IN_STRING = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+  const SECRET_PAIR_IN_STRING = /\b(password|passwd|pwd|secret|token|authorization|api[-_]?key)\s*[:=]\s*[^\s,;]+/gi;
+  // UID longo (ex.: Firebase Auth, 28 caracteres alfanuméricos) dentro de
+  // texto livre. Exige letra+dígito e não aceita hífen/underscore para não
+  // apagar nomes de função nem versões ?v=2026...-alguma-coisa do stack.
+  const LONG_UID_IN_STRING = /\b(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{24,}\b/g;
   const MAX_DEPTH = 5;
   const MAX_ARRAY = 30;
   const MAX_CRITICAL_BUFFER = 25;
+  const CRITICAL_STORAGE_KEY = 'musicIdeCriticalErrors.v1';
+  // Teto de escritas do buffer crítico no localStorage por minuto: um loop
+  // de erro não pode martelar o storage. O buffer em memória continua
+  // contando (dedupe) e a próxima escrita permitida sincroniza tudo.
+  const MAX_CRITICAL_PERSISTS_PER_MINUTE = 10;
+  const CRITICAL_RATE_WINDOW_MS = 60000;
   const AUTH_REVEAL_TIMEOUT_MS = 10000;
   const AUTH_RECOVERY_ID = 'music-ide-auth-recovery';
   const AUTH_RETURN_URL_KEY = 'musicIdeReturnUrl';
@@ -19,11 +32,26 @@
     return `ide-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
   }
 
+  function redactString(value) {
+    return String(value)
+      .replace(EMAIL_IN_STRING, REDACTED)
+      .replace(SECRET_PAIR_IN_STRING, `$1=${REDACTED}`)
+      .replace(LONG_UID_IN_STRING, REDACTED);
+  }
+
+  function isErrorLike(value) {
+    // instanceof falha para Error de outro realm (iframe/vm); a tag não.
+    return value instanceof Error || Object.prototype.toString.call(value) === '[object Error]';
+  }
+
   function sanitize(value, depth = 0, seen = new WeakSet()) {
     if (value == null || typeof value === 'number' || typeof value === 'boolean') return value;
-    if (typeof value === 'string') return value.length > 1000 ? `${value.slice(0, 1000)}…` : value;
+    if (typeof value === 'string') {
+      const redacted = redactString(value);
+      return redacted.length > 1000 ? `${redacted.slice(0, 1000)}…` : redacted;
+    }
     if (typeof value === 'function') return `[Function ${value.name || 'anonymous'}]`;
-    if (value instanceof Error) {
+    if (isErrorLike(value)) {
       return sanitize({
         name: value.name,
         message: value.message,
@@ -40,7 +68,9 @@
 
     const output = {};
     Object.entries(value).forEach(([key, item]) => {
-      output[key] = SENSITIVE_KEY.test(key) ? REDACTED : sanitize(item, depth + 1, seen);
+      output[key] = (SENSITIVE_KEY.test(key) || SENSITIVE_KEY_EXACT.test(key))
+        ? REDACTED
+        : sanitize(item, depth + 1, seen);
     });
     return output;
   }
@@ -61,7 +91,7 @@
       timestamp: new Date().toISOString(),
       level,
       event: event || 'application.event',
-      message: message || '',
+      message: redactString(message || ''),
       correlationId: options.correlationId || context.correlationId || createCorrelationId(),
       context: sanitize(context),
       error: normalizeError(options.error || null)
@@ -99,12 +129,120 @@
     return false;
   }
 
+  // Buffer local de erros críticos (sem endpoint e sem rede nova): últimos
+  // 25 registros sanitizados persistidos no localStorage do próprio
+  // aparelho, para diagnóstico futuro (ex.: botão "copiar diagnóstico").
+  let criticalBuffer = null;
+  let criticalPersistTimestamps = [];
+
+  function criticalStorage() {
+    try {
+      return scope.localStorage || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function criticalDedupeKey(entry) {
+    const message = (entry && entry.error && entry.error.message) || (entry && entry.message) || '';
+    return `${(entry && entry.event) || ''}\n${message}`;
+  }
+
+  function normalizeStoredCritical(raw) {
+    if (!raw || typeof raw !== 'object' || typeof raw.event !== 'string' || !raw.event) return null;
+    // Re-sanitiza na leitura: nada que já esteja gravado (versão antiga,
+    // adulteração) volta para a memória sem passar pela redação atual.
+    const safe = sanitize(raw);
+    return {
+      timestamp: typeof safe.timestamp === 'string' ? safe.timestamp : null,
+      level: 'critical',
+      event: safe.event,
+      message: typeof safe.message === 'string' ? safe.message : '',
+      correlationId: typeof safe.correlationId === 'string' ? safe.correlationId : null,
+      context: safe.context && typeof safe.context === 'object' ? safe.context : {},
+      error: safe.error && typeof safe.error === 'object' ? safe.error : null,
+      count: Number.isInteger(raw.count) && raw.count > 0 ? raw.count : 1,
+      lastSeenAt: typeof safe.lastSeenAt === 'string' ? safe.lastSeenAt : (typeof safe.timestamp === 'string' ? safe.timestamp : null)
+    };
+  }
+
+  function loadCriticalBuffer() {
+    if (criticalBuffer) return criticalBuffer;
+    let entries = [];
+    try {
+      const storage = criticalStorage();
+      const parsed = storage ? JSON.parse(storage.getItem(CRITICAL_STORAGE_KEY) || '[]') : [];
+      if (Array.isArray(parsed)) {
+        const byKey = new Map();
+        parsed.map(normalizeStoredCritical).filter(Boolean).forEach(entry => {
+          const key = criticalDedupeKey(entry);
+          const previous = byKey.get(key);
+          if (previous) entry.count += previous.count;
+          byKey.delete(key);
+          byKey.set(key, entry);
+        });
+        entries = Array.from(byKey.values());
+      }
+    } catch (_) {
+      entries = [];
+    }
+    criticalBuffer = entries.slice(-MAX_CRITICAL_BUFFER);
+    scope.__musicIdeCriticalErrors = criticalBuffer;
+    return criticalBuffer;
+  }
+
+  function persistCriticalBuffer() {
+    const storage = criticalStorage();
+    if (!storage) return false;
+    const now = Date.now();
+    criticalPersistTimestamps = criticalPersistTimestamps
+      .filter(timestamp => now - timestamp < CRITICAL_RATE_WINDOW_MS);
+    if (criticalPersistTimestamps.length >= MAX_CRITICAL_PERSISTS_PER_MINUTE) return false;
+    criticalPersistTimestamps.push(now);
+    try {
+      storage.setItem(CRITICAL_STORAGE_KEY, JSON.stringify(criticalBuffer));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function getLocalCriticalErrors() {
+    // Cópia profunda: quem lê (diagnóstico) não pode mutar o buffer.
+    return JSON.parse(JSON.stringify(loadCriticalBuffer()));
+  }
+
+  function clearLocalCriticalErrors() {
+    criticalBuffer = [];
+    criticalPersistTimestamps = [];
+    scope.__musicIdeCriticalErrors = criticalBuffer;
+    try {
+      const storage = criticalStorage();
+      if (storage) storage.removeItem(CRITICAL_STORAGE_KEY);
+    } catch (_) {}
+    return true;
+  }
+
   function reportCritical(event, error, context = {}) {
     const record = emit('critical', event, 'Falha crítica capturada.', context, { error });
-    const buffer = Array.isArray(scope.__musicIdeCriticalErrors) ? scope.__musicIdeCriticalErrors : [];
-    buffer.push(record);
-    scope.__musicIdeCriticalErrors = buffer.slice(-MAX_CRITICAL_BUFFER);
-    sendCritical(record);
+    const buffer = loadCriticalBuffer().slice();
+    const key = criticalDedupeKey(record);
+    const existingIndex = buffer.findIndex(entry => criticalDedupeKey(entry) === key);
+    let isNew = true;
+    if (existingIndex >= 0) {
+      const [entry] = buffer.splice(existingIndex, 1);
+      entry.count = (Number.isInteger(entry.count) && entry.count > 0 ? entry.count : 1) + 1;
+      entry.lastSeenAt = record.timestamp;
+      buffer.push(entry);
+      isNew = false;
+    } else {
+      buffer.push({ ...record, count: 1, lastSeenAt: record.timestamp });
+    }
+    criticalBuffer = buffer.slice(-MAX_CRITICAL_BUFFER);
+    scope.__musicIdeCriticalErrors = criticalBuffer;
+    persistCriticalBuffer();
+    // Repetição deduplicada não é reenviada ao endpoint opcional já existente.
+    if (isNew) sendCritical(record);
     try {
       scope.dispatchEvent(new CustomEvent('musicIdeCriticalError', { detail: record }));
     } catch (_) {}
@@ -124,7 +262,7 @@
     });
 
     scope.addEventListener('unhandledrejection', event => {
-      const reason = event.reason instanceof Error ? event.reason : new Error(String(event.reason || 'Promise rejeitada sem tratamento'));
+      const reason = isErrorLike(event.reason) ? event.reason : new Error(String(event.reason || 'Promise rejeitada sem tratamento'));
       reportCritical('window.unhandledrejection', reason);
     });
   }
@@ -277,7 +415,7 @@
     if (page === 'consultar.html' || page === 'nova-musica.html') {
       appendEnhancementScript({
         marker: 'data-ide-song-maintenance',
-        src: '../js/modules/song-maintenance-enhancement.js?v=20260902-delete-duplicate',
+        src: '../js/modules/song-maintenance-enhancement.js?v=20261224-round2',
         type: 'module'
       });
     }
@@ -294,10 +432,13 @@
     warn(event, message, context, options) { return emit('warn', event, message, context, options); },
     error(event, message, context, options) { return emit('error', event, message, context, options); },
     critical: reportCritical,
+    getLocalCriticalErrors,
+    clearLocalCriticalErrors,
     installGlobalErrorMonitoring
   };
 
   scope.MusicIdeObservability = api;
+  loadCriticalBuffer();
   installGlobalErrorMonitoring();
   startAuthRevealWatchdog();
   loadPageEnhancement();

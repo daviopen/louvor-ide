@@ -3,6 +3,25 @@ import { COLLECTIONS } from '../../constants/collections.js';
 
 const page = String(window.location.pathname || '').split('/').pop();
 
+// Confirmação/aviso no modal compartilhado (confirm-dialog.js). Sem o módulo,
+// a exclusão não é executada: nunca confirmar destrutivo sem o usuário ver.
+async function confirmAction(options) {
+  const dialog = window.MusicIdeConfirm;
+  if (!dialog || typeof dialog.confirmAction !== 'function') {
+    console.error('Módulo de confirmação (confirm-dialog.js) não carregado; exclusão cancelada por segurança.');
+    notify('Confirmação indisponível no momento. Recarregue a página e tente novamente.', 'error');
+    return false;
+  }
+  return dialog.confirmAction(options);
+}
+
+function notify(message, type = 'success') {
+  const dialog = window.MusicIdeConfirm;
+  if (dialog && typeof dialog.notify === 'function') return dialog.notify(message, type);
+  console[type === 'error' ? 'error' : 'info'](message);
+  return null;
+}
+
 function normalizeSongIdentity(value) {
   return String(value || '')
     .normalize('NFD')
@@ -187,13 +206,13 @@ function initializeDeleteAction() {
     const songId = new URLSearchParams(window.location.search).get('song');
     if (!songId) return;
     if (!canEditSongs(window.currentMusicIdeProfile)) {
-      window.alert('Seu perfil não possui permissão para excluir músicas.');
+      notify('Seu perfil não possui permissão para excluir músicas.', 'error');
       return;
     }
 
     const song = await musicRepository.findById(songId).catch(() => null);
     const label = songTitle(song) || 'esta música';
-    if (!window.confirm(`Excluir “${label}”? Esta ação não poderá ser desfeita.`)) return;
+    if (!await confirmAction({ title: 'Excluir música', message: `Excluir “${label}”? Esta ação não poderá ser desfeita.`, confirmLabel: 'Excluir música', danger: true })) return;
 
     const originalHtml = button.innerHTML;
     button.disabled = true;
@@ -204,10 +223,10 @@ function initializeDeleteAction() {
       const url = new URL(window.location.href);
       url.searchParams.delete('song');
       window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
-      window.alert('Música excluída com sucesso.');
+      notify('Música excluída com sucesso.');
     } catch (error) {
       console.error('Não foi possível excluir a música.', error);
-      window.alert(error?.message || 'Não foi possível excluir a música.');
+      notify(error?.message || 'Não foi possível excluir a música.', 'error');
     } finally {
       button.disabled = false;
       button.innerHTML = originalHtml;

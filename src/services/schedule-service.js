@@ -205,12 +205,26 @@
     }
 
     eligibleUsers(functionId, event, context) {
+      return this.pickerCandidates(functionId, event, context).available;
+    }
+
+    /**
+     * Candidatos do seletor do editor, separados por disponibilidade.
+     * A seleção normal usa somente `available`; `unavailable` só aparece no
+     * fluxo de exceção administrativa (confirmação + motivo + auditoria),
+     * sem apagar nem substituir a indisponibilidade original.
+     */
+    pickerCandidates(functionId, event, context) {
       const functionUsers = new Set((context.userFunctions || []).filter(item => item.active !== false && item.functionId === functionId).map(item => item.userId));
-      return (context.users || []).filter(user => {
-        if (user.active === false || !functionUsers.has(user.id || user.uid)) return false;
+      const available = [];
+      const unavailable = [];
+      (context.users || []).forEach(user => {
+        if (user.active === false || !functionUsers.has(user.id || user.uid)) return;
         const id = user.id || user.uid;
-        return !(context.unavailability || []).some(item => item.userId === id && unavailabilityMatches(item, event));
+        const conflict = (context.unavailability || []).some(item => item.userId === id && unavailabilityMatches(item, event));
+        (conflict ? unavailable : available).push(user);
       });
+      return { available, unavailable };
     }
 
     userConflict(userId, functionId, schedule, event, context) {

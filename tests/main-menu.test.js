@@ -89,5 +89,5 @@ test('destinos ativos têm página segura e explícita de preparação', () => {
   for (const section of ['users', 'unavailability', 'events', 'schedules', 'audit', 'settings']) {
     assert.match(modulePage, new RegExp(`${section}:`));
   }
-  assert.match(modulePage, /app-shell\.js\?v=20260825-menu-main/);
+  assert.match(modulePage, /app-shell\.js\?v=20261224-round2/);
 });

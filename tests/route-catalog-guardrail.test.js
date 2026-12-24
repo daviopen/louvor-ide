@@ -30,7 +30,11 @@ const routes = routeObjectsFromSource(appShellSource);
 
 test('todas as páginas navegáveis estão representadas no catálogo de rotas', () => {
   const pagesDir = path.join(root, 'src/pages');
-  const pages = fs.readdirSync(pagesDir).filter(name => name.endsWith('.html'));
+  // offline.html não é rota navegável: é o fallback do service worker
+  // (precache, sem menu/guard/app-shell), por isso fica fora do catálogo.
+  const nonNavigablePages = new Set(['offline.html']);
+  const pages = fs.readdirSync(pagesDir)
+    .filter(name => name.endsWith('.html') && !nonNavigablePages.has(name));
   const represented = new Set(routes.map(route => String(route.href || '').split('?')[0]));
   for (const page of pages) {
     assert.ok(represented.has(page), `${page} não está registrado no ROUTE_CATALOG`);
