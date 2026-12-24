@@ -237,6 +237,25 @@ build:
 	@if [ -d "constants/" ]; then echo "$(GREEN)✅ Diretório constants/$(NC)"; fi
 	@if [ -d "core/" ]; then echo "$(GREEN)✅ Diretório core/$(NC)"; fi
 
+	@# action-hosting-deploy roda "npx firebase-tools@latest"; firebase-tools >= 16
+	@# exige Node >= 22 e aborta no Node 20 fixado no workflow de deploy.
+	@# Sem editar o workflow, o build prepara um Node 22 e o expõe aos próximos
+	@# passos via GITHUB_PATH. Remover quando o workflow usar Node >= 22.
+	@if [ "$$GITHUB_ACTIONS" = "true" ] && [ -n "$$GITHUB_PATH" ]; then \
+		MAJOR=$$(node -p 'process.versions.node.split(".")[0]'); \
+		if [ "$$MAJOR" -lt 22 ]; then \
+			echo "$(YELLOW)⬆️ Node $$MAJOR < 22: preparando Node 22 para o firebase-tools$(NC)"; \
+			case "$$(uname -m)" in x86_64) NARCH=x64 ;; aarch64|arm64) NARCH=arm64 ;; *) echo "arquitetura nao suportada: $$(uname -m)"; exit 1 ;; esac; \
+			NV=22.14.0; \
+			curl -fsSL "https://nodejs.org/dist/v$$NV/node-v$$NV-linux-$$NARCH.tar.xz" -o /tmp/node22.tar.xz && \
+			curl -fsSL "https://nodejs.org/dist/v$$NV/SHASUMS256.txt" -o /tmp/node22-shasums.txt && \
+			grep " node-v$$NV-linux-$$NARCH.tar.xz$$" /tmp/node22-shasums.txt | sed 's| .*|  /tmp/node22.tar.xz|' | sha256sum -c - && \
+			mkdir -p /tmp/node22 && tar -xJf /tmp/node22.tar.xz -C /tmp/node22 --strip-components=1 && \
+			echo "/tmp/node22/bin" >> "$$GITHUB_PATH" && \
+			/tmp/node22/bin/node --version; \
+		fi; \
+	fi
+
 ## 🚀 Deploy manual
 deploy: build
 	@echo "$(BLUE)🚀 Iniciando deploy para Firebase Hosting...$(NC)"
