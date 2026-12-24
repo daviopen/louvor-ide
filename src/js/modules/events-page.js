@@ -30,7 +30,7 @@
     .then(() => scheduleSections.has(section) ? loadScript('../services/schedule-service.js?v=20260923-swap') : null)
     .then(() => scheduleSections.has(section) ? loadScript('../js/modules/notification-domain-hooks.js?v=20260923-swap') : null)
     .then(() => loadScript('../services/schedule-monthly-service.js?v=20260827-monthly'))
-    .then(() => section === 'schedules' ? loadScript('../js/modules/schedules-page.js?v=20260923-swap') : null)
+    .then(() => section === 'schedules' ? loadScript('../js/modules/schedules-page.js?v=20261224-confirm-modal') : null)
     .then(() => loadScript('../js/modules/schedules-monthly-ui.js?v=20260827-monthly'))
     .catch(error => console.error('Falha ao carregar ferramentas mensais de Escalas.', error));
 })(window);

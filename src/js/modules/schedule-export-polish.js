@@ -578,7 +578,14 @@
       await generateStaticPdf();
     } catch (error) {
       console.error('Falha ao gerar PDF estático.', error);
-      if (typeof scope.alert === 'function') scope.alert('Não foi possível gerar o PDF agora. Verifique sua conexão e tente novamente.');
+      let errorNode = scope.document.getElementById('monthly-export-error');
+      if (!errorNode) {
+        errorNode = scope.document.createElement('p');
+        errorNode.id = 'monthly-export-error';
+        errorNode.setAttribute('role', 'alert');
+        preview?.prepend(errorNode);
+      }
+      errorNode.textContent = 'Não foi possível gerar o PDF agora. Verifique sua conexão e tente novamente.';
     } finally {
       button.disabled = false;
       button.innerHTML = original;
