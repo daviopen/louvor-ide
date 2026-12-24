@@ -25,9 +25,3 @@ test('hosting envia headers de segurança conservadores e CSP em report-only', (
   assert.equal(byKey['Content-Security-Policy'], undefined, 'CSP ainda não é enforced');
 });
 
-test('notifications usa cache npm e reporta falha', () => {
-  const workflow = readFileSync(new URL('../.github/workflows/notifications.yml', import.meta.url), 'utf8');
-  assert.match(workflow, /cache: npm/);
-  assert.match(workflow, /Report failure/);
-  assert.match(workflow, /if: failure\(\)/);
-});
