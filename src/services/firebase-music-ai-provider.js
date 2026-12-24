@@ -11,7 +11,9 @@ const DEFAULT_MODEL = 'gemini-3.8-flash';
 
 const STRATEGY_TIMEOUTS = Object.freeze({
   plain: 30000,
-  url: 50000,
+  // 40s + fallback de 40s cabem no orçamento global de 90s; com 50s o
+  // modelo alternativo era cortado pelo prazo antes de concluir.
+  url: 40000,
   video: 90000,
   videoLookup: 30000
 });

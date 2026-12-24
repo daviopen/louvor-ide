@@ -38,8 +38,8 @@ Se o App Check/site key ou a IA estiverem indisponíveis, a tela não bloqueia o
 - Provider Firebase: `src/services/firebase-music-ai-provider.js`.
 - Structured Output versionado: `src/services/music-ai-schema.js`.
 - Schema atual: `1.0.0`.
-- Modelo primário de produção: `gemini-3.5-flash`, escolhido por ter janela de disponibilidade estável mais longa.
-- Em falhas temporárias `UNAVAILABLE`/`TIMEOUT`, o cliente repete a chamada uma vez e, se a instabilidade persistir, tenta `gemini-3.7-flash` como modelo alternativo.
+- Modelo primário de produção: `gemini-3.8-flash` (configurado em `src/js/ai-public-config.js`).
+- Em falhas temporárias `UNAVAILABLE`/`TIMEOUT`, o cliente repete a chamada uma vez e, se a instabilidade persistir, tenta `gemini-3.5-flash-lite` como modelo alternativo. Em URL de cifra/vídeo o primário não é repetido: repetir consumiria o orçamento global de 90s e o alternativo nunca rodaria. Erro de quota também aciona o modelo alternativo, pois a cota é por modelo.
 - O modelo primário pode ser sobrescrito no runtime por `window.ENV.VITE_FIREBASE_AI_MODEL`.
 
 Campos automáticos relevantes:

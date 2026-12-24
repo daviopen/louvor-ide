@@ -136,3 +136,29 @@ test('falha transitória repete modelo primário uma vez antes do fallback', asy
   assert.equal(primaryCalls, 2);
   assert.equal(result.data.title, 'Teste');
 });
+
+test('quota do modelo primário tenta o modelo alternativo sem repetir o primário', async () => {
+  let primaryCalls = 0;
+  let fallbackCalls = 0;
+  const primary = {
+    model: 'primary',
+    analyzeSong: async () => {
+      primaryCalls++;
+      const error = new Error('429 quota');
+      error.code = 'QUOTA';
+      throw error;
+    },
+    getMetadata: () => ({ provider: 'test', model: 'primary' })
+  };
+  const fallback = {
+    model: 'fallback',
+    analyzeSong: async () => { fallbackCalls++; return { title: 'Teste' }; },
+    getMetadata: () => ({ provider: 'test', model: 'fallback' })
+  };
+  const service = new MusicAIService(primary, { fallbackProvider: fallback });
+  const result = await service.analyze({ rawInput: url });
+  assert.equal(primaryCalls, 1);
+  assert.equal(fallbackCalls, 1);
+  assert.equal(result.data.title, 'Teste');
+});
+
