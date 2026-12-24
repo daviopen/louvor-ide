@@ -25,3 +25,10 @@ test('hosting envia headers de segurança conservadores e CSP em report-only', (
   assert.equal(byKey['Content-Security-Policy'], undefined, 'CSP ainda não é enforced');
 });
 
+
+test('build prepara Node >= 22 para o firebase-tools no GitHub Actions', () => {
+  const makefile = readFileSync(new URL('../Makefile', import.meta.url), 'utf8');
+  assert.match(makefile, /GITHUB_PATH/);
+  assert.match(makefile, /nodejs\.org\/dist\/v\$\$NV\/node-v\$\$NV-linux-\$\$NARCH\.tar\.xz/);
+  assert.match(makefile, /sha256sum -c/);
+});
