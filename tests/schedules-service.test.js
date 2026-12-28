@@ -168,3 +168,14 @@ test('selecionar novamente a pessoa já vinculada ao slot é idempotente', async
   assert.equal(repository.audit.length, auditCount);
 });
 
+
+test('perfil DM resolve acesso de edição em escalas', async () => {
+  const repository = fakeRepository();
+  repository.getPermissionLevel = async () => 'READ';
+  const service = new ScheduleService(repository);
+  const access = await service.resolveAccess(
+    { uid: 'dm-user' },
+    { role: 'MEMBER', accessProfile: 'DM', permissions: { schedules: 'READ' } }
+  );
+  assert.deepEqual(access, { level: 'EDIT', canRead: true, canEdit: true });
+});

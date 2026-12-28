@@ -134,7 +134,7 @@
       const role = String(profile?.role || '').toUpperCase();
       const accessProfile = String(profile?.accessProfile || '').toUpperCase();
       if (role === 'SUPER_ADMIN' || profile?.isSuperAdmin === true) return { level: 'EDIT', canRead: true, canEdit: true };
-      if (accessProfile === 'LEADER' || accessProfile === 'ADMINISTRATOR') return { level: 'EDIT', canRead: true, canEdit: true };
+      if (accessProfile === 'DM' || accessProfile === 'LEADER' || accessProfile === 'ADMINISTRATOR') return { level: 'EDIT', canRead: true, canEdit: true };
 
       // O auth-service já hidrata a matriz de permissões na sessão. Quando ela
       // está presente, não há motivo para reler permissions/{uid}__schedules em

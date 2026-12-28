@@ -55,10 +55,10 @@ test('perfil Ministro preserva exatamente os acessos de leitura e edição esper
   });
 });
 
-test('somente Líder e Administrador editam escalas', () => {
+test('DM, Líder e Administrador editam escalas', () => {
   assert.equal(profiles.MATRIX.PARTICIPANT.schedules, 'READ');
   assert.equal(profiles.MATRIX.MINISTER.schedules, 'READ');
-  assert.equal(profiles.MATRIX.DM.schedules, 'READ');
+  assert.equal(profiles.MATRIX.DM.schedules, 'EDIT');
   assert.equal(profiles.MATRIX.LEADER.schedules, 'EDIT');
   assert.equal(profiles.MATRIX.ADMINISTRATOR.schedules, 'EDIT');
 });
