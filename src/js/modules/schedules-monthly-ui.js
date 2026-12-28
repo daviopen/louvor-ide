@@ -299,32 +299,32 @@
         #schedule-print-report *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;box-sizing:border-box}
         #schedule-print-report .weekly-export-sheet{width:210mm;height:297mm;min-height:297mm;padding:12mm 12mm 11mm;overflow:hidden;break-after:page;page-break-after:always}
         #schedule-print-report .weekly-export-sheet:last-child{break-after:auto;page-break-after:auto}
-        #schedule-print-report .weekly-export-sheet-header{height:42mm;min-height:42mm;padding:0 1mm 4mm;border-top-width:2mm}
-        #schedule-print-report .weekly-export-heading span{font-size:15mm}
-        #schedule-print-report .weekly-export-heading strong{font-size:20mm}
-        #schedule-print-report .weekly-export-heading--absence span{font-size:10mm}
-        #schedule-print-report .weekly-export-heading--absence strong{font-size:17mm}
-        #schedule-print-report .weekly-export-week-label{font-size:3.1mm;padding-bottom:2mm}
+        #schedule-print-report .weekly-export-sheet-header{height:38mm;min-height:38mm;padding:0 1mm 4mm;border-top-width:2mm}
+        #schedule-print-report .weekly-export-heading span{font-size:6.5mm}
+        #schedule-print-report .weekly-export-heading strong{font-size:11.5mm}
+        #schedule-print-report .weekly-export-heading--absence span{font-size:6.5mm}
+        #schedule-print-report .weekly-export-heading--absence strong{font-size:11.5mm}
+        #schedule-print-report .weekly-export-week-label{font-size:2.5mm;padding-bottom:2mm}
         #schedule-print-report .weekly-export-events{padding:4mm 0 18mm}
         #schedule-print-report .weekly-export-events--three{gap:4mm}
         #schedule-print-report .weekly-export-events--many{gap:2.6mm}
-        #schedule-print-report .weekly-export-event{grid-template-columns:42mm 1fr;gap:5mm}
-        #schedule-print-report .weekly-export-date-badge{min-height:28mm;padding:3.5mm 3mm;box-shadow:none}
-        #schedule-print-report .weekly-export-date-badge strong{font-size:13mm}
-        #schedule-print-report .weekly-export-date-badge span{margin-top:1.8mm;font-size:4mm}
-        #schedule-print-report .weekly-export-event-card{min-height:33mm;padding:4mm 6mm;border-width:.55mm;border-radius:10mm}
+        #schedule-print-report .weekly-export-event{grid-template-columns:41mm 1fr;gap:4mm}
+        #schedule-print-report .weekly-export-date-badge{min-height:24mm;padding:3.5mm 3mm;box-shadow:none}
+        #schedule-print-report .weekly-export-date-badge strong{font-size:7.4mm}
+        #schedule-print-report .weekly-export-date-badge span{margin-top:1.8mm;font-size:3.3mm}
+        #schedule-print-report .weekly-export-event-card{min-height:31mm;padding:3.5mm 6mm;border-width:.55mm;border-radius:10mm}
         #schedule-print-report .weekly-export-event-title{gap:3mm;margin-bottom:1.4mm}
-        #schedule-print-report .weekly-export-event-title h2{font-size:5.5mm}
+        #schedule-print-report .weekly-export-event-title h2{font-size:4.4mm}
         #schedule-print-report .weekly-export-event-title span{font-size:2.8mm}
-        #schedule-print-report .weekly-export-location{margin:0 0 1.4mm;font-size:2.7mm}
+        #schedule-print-report .weekly-export-location{margin:0 0 1.4mm;font-size:2.6mm}
         #schedule-print-report .weekly-export-team{gap:.25mm}
-        #schedule-print-report .weekly-export-team p{gap:1.3mm;font-size:3mm;line-height:1.18}
+        #schedule-print-report .weekly-export-team p{gap:1.3mm;font-size:2.8mm;line-height:1.3;overflow-wrap:anywhere}
         #schedule-print-report .weekly-export-events--many .weekly-export-date-badge{min-height:21mm}
-        #schedule-print-report .weekly-export-events--many .weekly-export-date-badge strong{font-size:9.5mm}
+        #schedule-print-report .weekly-export-events--many .weekly-export-date-badge strong{font-size:6.2mm}
         #schedule-print-report .weekly-export-events--many .weekly-export-date-badge span{font-size:3.1mm}
         #schedule-print-report .weekly-export-events--many .weekly-export-event-card{min-height:24mm;padding:2.7mm 5mm;border-radius:7.5mm}
-        #schedule-print-report .weekly-export-events--many .weekly-export-event-title h2{font-size:4.3mm}
-        #schedule-print-report .weekly-export-events--many .weekly-export-team p{font-size:2.5mm;line-height:1.08}
+        #schedule-print-report .weekly-export-events--many .weekly-export-event-title h2{font-size:3.7mm}
+        #schedule-print-report .weekly-export-events--many .weekly-export-team p{font-size:2.5mm;line-height:1.3}
         #schedule-print-report .weekly-export-footer{bottom:7mm;font-size:8mm}
         #schedule-print-report .weekly-export-footer strong{font-size:5mm}
         #schedule-print-report .weekly-export-absence-content{padding:5mm 1mm 18mm}
@@ -354,7 +354,7 @@
     ensurePrintStyle();
     root.hidden = false;
     root.className = 'ide-module-page';
-    root.innerHTML = `<div class="ide-module-page__inner"><section class="ide-module-card ide-module-card--wide"><div class="ide-module-kicker">Escalas · Exportação</div><h1>Exportar escala por semana</h1><p>Selecione o mês. O PDF terá uma página A4 por semana, com os eventos em cartões, e uma última página com as indisponibilidades.</p><div style="display:flex;gap:.75rem;align-items:end;flex-wrap:wrap;margin:1rem 0"><label><span class="ide-field__label">Mês</span><input id="monthly-export-month" class="ide-field__control ide-field__input" type="month" value="${month}"></label><button id="monthly-export-button" class="ide-button ide-button--primary" type="button"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i> Exportar PDF</button></div><div id="monthly-export-preview">Carregando…</div></section></div>`;
+    root.innerHTML = `<div class="ide-module-page__inner"><section class="ide-module-card ide-module-card--wide"><div class="ide-module-kicker">Escalas · Exportação</div><h1>Exportar escala por semana</h1><p>Selecione o mês. O PDF terá uma página A4 por semana, com os eventos em cartões, e as páginas finais com as indisponibilidades.</p><div style="display:flex;gap:.75rem;align-items:end;flex-wrap:wrap;margin:1rem 0"><label><span class="ide-field__label">Mês</span><input id="monthly-export-month" class="ide-field__control ide-field__input" type="month" value="${month}"></label><button id="monthly-export-button" class="ide-button ide-button--primary" type="button"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i> Exportar PDF</button></div><div id="monthly-export-preview">Carregando…</div></section></div>`;
     scope.document.title = 'IDE Music — Exportar Escalas';
     const data = await loadScheduleData();
     const render = () => {
