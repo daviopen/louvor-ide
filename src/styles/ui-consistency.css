@@ -34,7 +34,7 @@
 }
 
 .ide-ds-migrated .ide-button--sm {
-  min-height: 36px;
+  min-height: 44px;
   padding-inline: var(--ide-space-3);
   border-radius: var(--ide-radius-sm) !important;
 }
@@ -273,4 +273,16 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ide-ds-migrated .ide-button { transition: none; }
+}
+
+/* Rodada mobile 28/12/2026: palco, toasts e alvos de toque */
+@media (max-width: 900px) {
+  body.stage-mode .ide-mobile-navigation,
+  body.stage-mode .ide-app-header-actions { display: none !important; }
+  body.stage-mode { padding-bottom: 0 !important; }
+  .profile-toast { bottom: calc(84px + env(safe-area-inset-bottom)) !important; z-index: 10050 !important; }
+  .segment-button, .icon-control, .key-control { min-height: 44px !important; }
+  .icon-control { min-width: 44px !important; }
+  .context-chip { min-height: 44px; display: inline-flex; align-items: center; }
+  .music-ide-theme-select { font-size: 16px !important; }
 }

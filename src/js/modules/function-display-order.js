@@ -82,7 +82,7 @@
       .function-order-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:clamp(1rem,2vw,1.5rem);box-shadow:var(--shadow-sm)}
       .function-order-toolbar{display:flex;justify-content:space-between;gap:.75rem;align-items:center;flex-wrap:wrap;margin-bottom:1rem}
       .function-order-toolbar p{margin:0;color:var(--text-secondary)}.function-order-actions{display:flex;gap:.6rem;flex-wrap:wrap}
-      .function-order-list{display:grid;gap:.55rem}.function-order-row{display:grid;grid-template-columns:42px 1fr auto;gap:.75rem;align-items:center;padding:.8rem .9rem;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-secondary)}
+      .function-order-list{display:grid;gap:.55rem}.function-order-row{display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:.75rem;align-items:center;padding:.8rem .9rem;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-secondary)}
       .function-order-position{width:2rem;height:2rem;display:grid;place-items:center;border-radius:999px;background:var(--surface);font-weight:800}
       .function-order-main strong,.function-order-main small{display:block}.function-order-main small{margin-top:.15rem;color:var(--text-secondary)}
       .function-order-controls{display:flex;gap:.4rem;align-items:center}.function-order-note{margin-top:1rem;padding:.85rem 1rem;border-radius:var(--radius-md);background:var(--surface-secondary);color:var(--text-secondary)}
@@ -93,6 +93,7 @@
   }
 
   function injectNavigation(profile) {
+    return; // menu vem do ROUTE_CATALOG (settings-display-order)
     if (!isAdmin(profile)) return;
     const nav = scope.document.getElementById('ide-sidebar-nav');
     if (!nav || nav.querySelector('[data-nav-id="settings-display-order"]')) return;

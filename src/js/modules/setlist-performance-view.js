@@ -45,7 +45,7 @@
 
   function formatDate(value) {
     if (!value) return 'Data não informada';
-    const date = value?.toDate ? value.toDate() : new Date(value);
+    const date = value?.toDate ? value.toDate() : new Date(/^\d{4}-\d{2}-\d{2}/.test(String(value)) ? `${String(value).slice(0, 10)}T12:00:00` : value);
     if (Number.isNaN(date.getTime())) return 'Data não informada';
     return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' }).format(date);
   }
@@ -188,7 +188,7 @@
     }
 
     el['setlist-title'].textContent = safeText(state.setlist?.nome || state.setlist?.name, 'Setlist');
-    const date = formatDate(state.setlist?.data || state.setlist?.date);
+    const date = formatDate(state.setlist?.eventDate || state.setlist?.data || state.setlist?.date);
     const count = state.songs.length;
     el['setlist-meta'].textContent = `${date} · ${count} música${count === 1 ? '' : 's'}`;
     document.title = `${el['setlist-title'].textContent} — Cifra e letra | IDE Music`;
@@ -349,6 +349,7 @@
     el['exit-stage-button'].addEventListener('click', () => setStageMode(false));
 
     document.addEventListener('keydown', event => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.target.closest('input, textarea, select')) return;
       if (!state.songId && event.key === 'ArrowLeft') selectSong(state.activeIndex - 1);
       if (!state.songId && event.key === 'ArrowRight') selectSong(state.activeIndex + 1);

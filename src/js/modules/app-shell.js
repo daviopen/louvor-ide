@@ -27,6 +27,7 @@
     Object.freeze({ id: 'audit', label: 'Auditoria', href: 'module.html?section=audit', icon: 'fa-clipboard-list', groupId: 'administration', groupLabel: 'Administração', permission: 'audit', menu: true }),
     Object.freeze({ id: 'settings-template', label: 'Template de Escala', href: 'module.html?section=settings', icon: 'fa-calendar-check', groupId: 'settings', groupLabel: 'Configurações', adminOnly: true, menu: true }),
     Object.freeze({ id: 'settings-functions', label: 'Funções Ministeriais', href: 'module.html?section=settings&tab=functions', icon: 'fa-layer-group', groupId: 'settings', groupLabel: 'Configurações', adminOnly: true, menu: true }),
+    Object.freeze({ id: 'settings-display-order', label: 'Ordem de Exibição', href: 'module.html?section=settings&tab=display-order', icon: 'fa-arrow-down-wide-short', groupId: 'settings', groupLabel: 'Configurações', adminOnly: true, menu: true }),
     Object.freeze({ id: 'settings-routes', label: 'Rotas e Acessos', href: 'module.html?section=settings&tab=routes', icon: 'fa-route', groupId: 'settings', groupLabel: 'Configurações', adminOnly: true, menu: true }),
     Object.freeze({ id: 'help', label: 'Ajuda', href: 'help.html', icon: 'fa-circle-question', groupId: 'help', groupLabel: '', public: true, menu: true }),
     Object.freeze({ id: 'login', label: 'Login', href: 'login.html', icon: 'fa-right-to-bracket', groupId: 'public', groupLabel: 'Públicas', public: true, menu: false }),
@@ -52,6 +53,7 @@
     const params = new URLSearchParams(scope.location && scope.location.search || '');
     const section = params.get('section');
     if (page !== 'module.html' || section !== 'settings') return;
+    if (params.get('tab') === 'display-order') return; // tela própria: function-display-order.js
     if (scope.document.querySelector('script[data-ide-settings-page]')) return;
     const script = scope.document.createElement('script');
     script.src = params.get('tab') === 'routes'
@@ -90,6 +92,7 @@
       if (section === 'settings') {
         if (params.get('tab') === 'functions') return 'settings-functions';
         if (params.get('tab') === 'routes') return 'settings-routes';
+        if (params.get('tab') === 'display-order') return 'settings-display-order';
         return 'settings-template';
       }
       if (section === 'schedules') {

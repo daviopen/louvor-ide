@@ -141,7 +141,7 @@
         const filtered = evaluated.filter(item => {
           const route = item.route;
           const haystack = `${route.label} ${route.href} ${route.permission || ''} ${route.groupLabel || ''}`.toLocaleLowerCase('pt-BR');
-          return (!term || haystack.includes(term)) && (selectedGroup === 'ALL' || route.groupLabel === selectedGroup) && (status.value === 'ALL' || item.state === status.value);
+          return (!term || haystack.includes(term)) && (selectedGroup === 'ALL' || (route.groupLabel || 'Outros') === selectedGroup) && (status.value === 'ALL' || item.state === status.value);
         });
         const divergentCount = evaluated.filter(item => item.state === 'DIVERGENT').length;
         scope.document.getElementById('route-access-user-summary').innerHTML = `<i class="fa-solid ${divergentCount ? 'fa-triangle-exclamation' : 'fa-circle-check'}" aria-hidden="true"></i><strong>${esc(user.name || user.email || user.id)}</strong><span>Perfil: ${esc(profileId ? profiles.profileDefinition(profileId)?.label || profileId : 'não reconhecido')} · Papel: ${esc(user.role || 'MEMBER')} · ${divergentCount ? `${divergentCount} rota(s) divergente(s)` : 'Firestore alinhado ao perfil'}</span>`;

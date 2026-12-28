@@ -66,8 +66,7 @@
       const repository = new globalScope.MusicIdeSetlistRepository.SetlistRepository(globalScope.firebase.firestore());
       const setlist = await repository.getSetlist(setlistId);
       if (!setlist) return;
-      updateHeaderMeta(setlist);
-      renderDressCode(setlist);
+      renderDressCode(setlist); // cabeçalho é do setlist-performance-view (fonte única)
     } catch (error) {
       console.warn('[setlist-view-metadata] Não foi possível carregar metadados do Setlist.', error);
     }

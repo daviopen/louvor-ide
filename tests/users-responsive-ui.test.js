@@ -45,7 +45,7 @@ test('consulta vira cards no mobile e contraste depende dos tokens do tema', () 
 test('mobile não extrapola a viewport e mantém ações compactas em duas colunas', () => {
   assert.match(css, /\.users-page\{box-sizing:border-box;width:100%;max-width:1360px;min-width:0/);
   assert.match(css, /@media\(max-width:768px\)[\s\S]*\.users-table tbody tr\{box-sizing:border-box;display:block;width:100%;min-width:0/);
-  assert.match(css, /@media\(max-width:768px\)[\s\S]*\.users-actions \.ide-button\{width:100%;min-height:36px/);
+  assert.match(css, /@media\(max-width:768px\)[\s\S]*\.users-actions \.ide-button\{width:100%;min-height:44px/);
   assert.match(css, /@media\(max-width:560px\)[\s\S]*td\.users-actions\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
   assert.doesNotMatch(css, /@media\(max-width:560px\)[\s\S]*td\.users-actions\{grid-template-columns:1fr\}/);
 });
