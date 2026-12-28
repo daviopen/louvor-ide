@@ -225,7 +225,7 @@
     if (!el('unavailability-recurrence-style')) {
       const style = scope.document.createElement('style');
       style.id = 'unavailability-recurrence-style';
-      style.textContent = '.unavailability-weekdays-picker{border:0;padding:0;margin:0;min-width:0}.unavailability-weekday-options{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.4rem;margin-top:.45rem}.unavailability-weekday-option{position:relative}.unavailability-weekday-option input{position:absolute;opacity:0;pointer-events:none}.unavailability-weekday-option span{display:flex;align-items:center;justify-content:center;min-height:42px;padding:.5rem;border:1px solid var(--ide-border,var(--border));border-radius:var(--radius-md);background:var(--ide-surface-secondary,var(--surface-secondary));color:var(--ide-text-primary,var(--text-primary));cursor:pointer;font-weight:600}.unavailability-weekday-option input:checked+span{border-color:var(--ide-primary,var(--primary));background:var(--ide-primary,var(--primary));color:var(--ide-primary-ink,#fff)}.unavailability-weekday-option input:focus-visible+span{outline:2px solid var(--ide-focus,var(--primary));outline-offset:2px}@media(max-width:700px){.unavailability-weekday-options{grid-template-columns:repeat(4,minmax(0,1fr))}}';
+      style.textContent = '.unavailability-weekdays-picker{border:0;padding:0;margin:0;min-width:0}.unavailability-weekday-options{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.4rem;margin-top:.45rem}.unavailability-weekday-option{position:relative}.unavailability-weekday-option input{position:absolute;opacity:0;pointer-events:none}.unavailability-weekday-option span{display:flex;align-items:center;justify-content:center;min-height:44px;padding:.5rem;border:1px solid var(--ide-border,var(--border));border-radius:var(--radius-md);background:var(--ide-surface-secondary,var(--surface-secondary));color:var(--ide-text-primary,var(--text-primary));cursor:pointer;font-weight:600}.unavailability-weekday-option input:checked+span{border-color:var(--ide-primary,var(--primary));background:var(--ide-primary,var(--primary));color:var(--ide-primary-ink,#fff)}.unavailability-weekday-option input:focus-visible+span{outline:2px solid var(--ide-focus,var(--primary));outline-offset:2px}@media(max-width:700px){.unavailability-weekday-options{grid-template-columns:repeat(4,minmax(0,1fr))}}';
       scope.document.head.appendChild(style);
     }
   }
@@ -328,7 +328,7 @@
       if (key === today) classes.push('unavailability-day--today');
       if (count) classes.push('unavailability-day--marked');
       const aria = `${formatDate(date)}${count ? `, ${count} indisponibilidade${count === 1 ? '' : 's'}. Abrir detalhes.` : ', nenhuma indisponibilidade. Abrir detalhes.'}`;
-      cells.push(`<button type="button" class="${classes.join(' ')}" role="gridcell" data-unavailability-date="${key}" aria-label="${escapeHtml(aria)}"><span class="unavailability-day-number">${date.getDate()}</span>${count ? `<span class="unavailability-day-count" aria-hidden="true">${count}</span>` : ''}</button>`);
+      cells.push(`<button type="button" class="${classes.join(' ')}" data-unavailability-date="${key}" aria-label="${escapeHtml(aria)}"><span class="unavailability-day-number">${date.getDate()}</span>${count ? `<span class="unavailability-day-count" aria-hidden="true">${count}</span>` : ''}</button>`);
     }
     el('unavailability-calendar').innerHTML = cells.join('');
     renderCalendarNavigation();

@@ -2,7 +2,7 @@
   'use strict';
   const initialParams=new URLSearchParams(location.search);
   const initialPage=Math.max(1,Number.parseInt(initialParams.get('page')||'1',10)||1);
-  const state={items:[],filtered:[],view:'upcoming',page:initialPage,pageSize:8,canEdit:false};
+  const state={items:{upcoming:[],history:[]},filtered:[],view:'upcoming',page:initialPage,pageSize:8,canEdit:false};
   const $=id=>document.getElementById(id);
   const esc=v=>String(v??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
   const formatDate=v=>{const d=MusicIdeSetlistHistory.toDate(v);return d?d.toLocaleDateString('pt-BR'):'Data não informada';};

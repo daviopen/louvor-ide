@@ -663,9 +663,12 @@
 
     // Função para destacar acordes na cifra
     function highlightChords(text) {
-      // Regex para detectar acordes básicos
+      // Escapa o HTML da cifra antes de destacar acordes (evita XSS armazenado).
+      const escaped = String(text ?? '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
       const chordRegex = /\b([A-G](?:#|b)?(?:m|maj|dim|aug|sus|add|\d)*(?:\/[A-G](?:#|b)?)?)\b/g;
-      return text.replace(chordRegex, '<span class="chord-highlight">$1</span>');
+      return escaped.replace(chordRegex, '<span class="chord-highlight">$1</span>');
     }
 
     // Verificar se ID foi fornecido
@@ -912,6 +915,7 @@
     // Atalhos de teclado para melhor experiência
     document.addEventListener('keydown', function(event) {
       // Evitar atalhos se algum input estiver focado
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (document.activeElement.tagName === 'INPUT' || 
           document.activeElement.tagName === 'TEXTAREA') {
         return;

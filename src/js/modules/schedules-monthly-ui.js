@@ -356,7 +356,12 @@
     root.className = 'ide-module-page';
     root.innerHTML = `<div class="ide-module-page__inner"><section class="ide-module-card ide-module-card--wide"><div class="ide-module-kicker">Escalas · Exportação</div><h1>Exportar escala por semana</h1><p>Selecione o mês. O PDF terá uma página A4 por semana, com os eventos em cartões, e as páginas finais com as indisponibilidades.</p><div style="display:flex;gap:.75rem;align-items:end;flex-wrap:wrap;margin:1rem 0"><label><span class="ide-field__label">Mês</span><input id="monthly-export-month" class="ide-field__control ide-field__input" type="month" value="${month}"></label><button id="monthly-export-button" class="ide-button ide-button--primary" type="button"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i> Exportar PDF</button></div><div id="monthly-export-preview">Carregando…</div></section></div>`;
     scope.document.title = 'IDE Music — Exportar Escalas';
-    const data = await loadScheduleData();
+    let data;
+    try { data = await loadScheduleData(); } catch (error) {
+      console.error('Exportação indisponível.', error);
+      scope.document.getElementById('monthly-export-preview').innerHTML = '<div class="ide-empty-state" role="alert"><strong>Não foi possível carregar as escalas</strong><span>Verifique sua conexão e recarregue a página.</span></div>';
+      return;
+    }
     const render = () => {
       const selected = scope.document.getElementById('monthly-export-month').value;
       scope.document.getElementById('monthly-export-preview').innerHTML = renderWeeklySheets(data, selected, true);
@@ -374,7 +379,12 @@
     root.className = 'ide-module-page';
     root.innerHTML = `<div class="ide-module-page__inner"><section class="ide-module-card ide-module-card--wide"><div class="ide-module-kicker">Escalas · Indicadores</div><h1>Participações por mês</h1><p>Mostra todos os usuários ativos, inclusive quem teve zero escalas. A mesma pessoa não é contada duas vezes no mesmo evento.</p><label style="display:block;max-width:260px;margin:1rem 0"><span class="ide-field__label">Mês</span><input id="monthly-participation-month" class="ide-field__control ide-field__input" type="month" value="${month}"></label><div id="monthly-participation-content">Carregando…</div></section></div>`;
     scope.document.title = 'IDE Music — Participações';
-    const data = await loadScheduleData();
+    let data;
+    try { data = await loadScheduleData(); } catch (error) {
+      console.error('Participações indisponíveis.', error);
+      scope.document.getElementById('monthly-participation-content').innerHTML = '<div class="ide-empty-state" role="alert"><strong>Não foi possível carregar as participações</strong><span>Verifique sua conexão e recarregue a página.</span></div>';
+      return;
+    }
     const render = () => { const selected=scope.document.getElementById('monthly-participation-month').value; scope.document.getElementById('monthly-participation-content').innerHTML=participationTable(data, selected, 'Total por pessoa'); };
     scope.document.getElementById('monthly-participation-month').addEventListener('change', render);
     render();
@@ -396,7 +406,7 @@
 
     const controls = scope.document.createElement('div');
     controls.className = 'unavailability-filter';
-    controls.style.cssText = 'display:grid;grid-template-columns:repeat(3,minmax(130px,1fr));gap:.5rem;width:min(620px,100%)';
+    controls.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:.5rem;width:min(620px,100%)';
     controls.innerHTML = '<label><span>Mês</span><input id="unavailability-month-filter" class="ide-field__control ide-field__input" type="month"></label><label><span>Data inicial</span><input id="unavailability-filter-from" class="ide-field__control ide-field__input" type="date"></label><label><span>Data final</span><input id="unavailability-filter-to" class="ide-field__control ide-field__input" type="date"></label>';
     heading.appendChild(controls);
     const monthInput = controls.querySelector('#unavailability-month-filter');

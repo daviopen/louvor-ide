@@ -222,7 +222,7 @@
   async function handleNotificationPromptClick(event) {
     const button = event.currentTarget;
     if (button.dataset.notificationAction === 'install') {
-      scope.location.href = 'help.html#help-install-title';
+      scope.location.href = 'help.html#install-title';
       return;
     }
 
