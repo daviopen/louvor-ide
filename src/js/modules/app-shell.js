@@ -184,7 +184,7 @@
     ensureStylesheet('../styles/filter-panel.css', 'data-ide-filter-panel');
     ensureStylesheet('../styles/legacy-migration.css', 'data-ide-legacy-migration');
     ensureStylesheet('../styles/main-menu.css?v=20260827-settings-menu-standard', 'data-ide-main-menu');
-    ensureStylesheet('../styles/ui-consistency.css?v=20260826-ui-consistency', 'data-ide-ui-consistency');
+    ensureStylesheet('../styles/ui-consistency.css?v=20261228-pdf-uniformity', 'data-ide-ui-consistency');
   }
 
   function initializeFilterPanels() {

@@ -182,8 +182,8 @@
 
 .weekly-export-sheet .weekly-export-footer span::before {
   content: '';
-  width: 22px;
-  height: 4px;
+  width: 7px;
+  height: 7px;
   border-radius: 999px;
   background: var(--ide-primary);
 }
@@ -262,8 +262,8 @@
   }
 
   #schedule-print-report .weekly-export-sheet .weekly-export-footer span::before {
-    width: 5.5mm;
-    height: 1mm;
+    width: 1.7mm;
+    height: 1.7mm;
   }
 
   #schedule-print-report .weekly-export-sheet .weekly-export-footer::after {
